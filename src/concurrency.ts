@@ -1,6 +1,4 @@
-// items を、同時に limit 件までだけ動かして処理し、結果を渡した順に返す。
-// 全件を一度に始めないのは、Workers では同時に開ける接続が6本までで、7本目からは空きを待つ間も
-// タイムアウトの時間に数えられ、応答しないサイトがあると関係のない購読まで失敗するため
+// items を、同時に limit 件までだけ動かして処理し、結果を渡した順に返す
 export async function mapConcurrently<T, R>(
 	items: readonly T[],
 	limit: number,
