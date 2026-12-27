@@ -56,10 +56,10 @@ jobs:
                 code=true
                 ;;
             esac
-            # 検査の決まり（フックとツールのバージョン、ツールの設定）が変わったら、
+            # 検査の決まり（フックとツールのバージョン、ツールの設定と、package.json の scripts に書いたオプション）が変わったら、
             # 変わっていないファイルも結果が変わりうるので、すべてのファイルを検査する
             case "$f" in
-              .pre-commit-config.yaml | flake.nix | flake.lock | package-lock.json | tsconfig.json | biome.json)
+              .pre-commit-config.yaml | flake.nix | flake.lock | package.json | package-lock.json | tsconfig.json | biome.json)
                 all_files=true
                 ;;
             esac
