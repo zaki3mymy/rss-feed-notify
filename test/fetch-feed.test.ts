@@ -65,6 +65,17 @@ test("ないフィードを指定すると、404 の FeedFetchError にする（
 	await expect(result).rejects.toThrow("404");
 });
 
+test("Location のない 3xx は、ステータスコードを含む FeedFetchError にする", async () => {
+	const result = fetchFeed(`${server.url}/status/300`);
+
+	await expect(result).rejects.toThrow(FeedFetchError);
+	await expect(result).rejects.toThrow("300");
+});
+
+test("URL として解釈できない文字列は、FeedFetchError にする", async () => {
+	await expect(fetchFeed("not a url")).rejects.toThrow(FeedFetchError);
+});
+
 test("時間内に応答がなければ、FeedFetchError にする", async () => {
 	await expect(
 		fetchFeed(`${server.url}/slow`, { timeoutMs: 100 }),

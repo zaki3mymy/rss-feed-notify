@@ -101,6 +101,21 @@ describe("RSS 2.0", () => {
 		expect(feed.entries.map((e) => e.title)).toEqual(["第1話"]);
 	});
 
+	test("タイトルがない記事も、タイトルを空にして読む（URL があれば通知できるため）", () => {
+		const feed = parseFeed(
+			rss("<item><link>https://example.com/1</link></item>"),
+		);
+
+		expect(feed.entries).toEqual([
+			{
+				id: "https://example.com/1",
+				title: "",
+				url: "https://example.com/1",
+				publishedAt: null,
+			},
+		]);
+	});
+
 	test("数字だけのタイトルも、文字列のまま読む", () => {
 		const feed = parseFeed(
 			rss("<item><title>007</title><link>https://example.com/1</link></item>"),
@@ -161,6 +176,26 @@ describe("Atom", () => {
 				},
 			],
 		});
+	});
+});
+
+describe("Atom のリンク", () => {
+	function atom(links: string): string {
+		return `<feed xmlns="http://www.w3.org/2005/Atom"><title>作品</title><entry><id>e1</id>${links}</entry></feed>`;
+	}
+
+	test("alternate のリンクがなく、self や enclosure のリンクだけの記事は、読み飛ばす", () => {
+		const feed = parseFeed(
+			atom(
+				'<link rel="self" href="https://example.com/self"/><link rel="enclosure" href="https://example.com/a.mp3"/>',
+			),
+		);
+
+		expect(feed.entries).toEqual([]);
+	});
+
+	test("href のないリンクは使わない", () => {
+		expect(parseFeed(atom("<link/>")).entries).toEqual([]);
 	});
 });
 
