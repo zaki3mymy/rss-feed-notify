@@ -88,6 +88,17 @@ describe("npm run feed", () => {
 		expect(result.stderr).toContain("503");
 	});
 
+	test("通信の段階で失敗したら、元になったエラー（cause）を最後までたどって原因を表示する", async () => {
+		const url = `${server.url}/feeds/gigaviewer.xml`;
+		await server.close();
+
+		const result = await run("scripts/feed.ts", [url]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("FeedFetchError");
+		expect(result.stderr).toContain("ECONNREFUSED");
+	});
+
 	test("URL を渡さなければ、使い方を表示し、終了コード 2 で終わる", async () => {
 		const result = await run("scripts/feed.ts", []);
 
