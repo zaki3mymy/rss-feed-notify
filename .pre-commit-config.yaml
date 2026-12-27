@@ -18,13 +18,13 @@ repos:
 
   - repo: local
     hooks:
-      # Biome の呼び方は package.json の scripts だけに書き、ここからはそれを呼ぶ（2か所で管理しないため）。
-      # pre-commit の node の環境で Biome を入れ直さないのも、バージョンを package.json だけで管理するため。
+      # Biome は package.json の devDependencies で入れる。pre-commit の node の環境で入れ直すと、
+      # バージョンを2か所で管理することになるので、npx で node_modules のものを使う。
       # 対象のファイルの種類はここで絞らず、biome.json で決める（npm run lint と結果をそろえるため）。
       # Biome が扱わない種類は、files.ignoreUnknown で無視される
       - id: biome
         name: Biome (lint and format)
-        entry: npm run --silent fmt --
+        entry: npx --no-install biome check --write --no-errors-on-unmatched
         language: system
         types: [file]
 
