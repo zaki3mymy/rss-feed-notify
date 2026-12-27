@@ -1,13 +1,21 @@
-import { type Feed, parseFeed } from "./feed.ts";
+import { type Feed, FeedParseError, parseFeed } from "./feed.ts";
 
 export type FetchFeedOptions = {
 	timeoutMs?: number;
+};
+
+type Downloaded = {
+	body: string;
+	contentType: string;
 };
 
 // リポジトリの URL などを付けると、取得先のサイトにオーナーの GitHub のアカウント名が伝わるので、名前だけにする
 const USER_AGENT = "rss-feed-notify";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+// US-ASCII は UTF-8 の一部なので、UTF-8 として読んでも同じ文字になる
+const UTF8_COMPATIBLE_ENCODINGS = new Set(["utf-8", "utf8", "us-ascii"]);
 
 export class FeedFetchError extends Error {
 	constructor(message: string, options?: ErrorOptions) {
@@ -21,11 +29,20 @@ export async function fetchFeed(
 	url: string,
 	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
 ): Promise<Feed> {
-	return parseFeed(await download(url, timeoutMs));
+	const { body, contentType } = await download(url, timeoutMs);
+	assertUtf8(contentType, body);
+	const feed = parseFeed(body);
+	return {
+		...feed,
+		entries: feed.entries.map((entry) => ({
+			...entry,
+			url: absoluteUrl(entry.url, url),
+		})),
+	};
 }
 
 // タイムアウトは本文を読み終えるまで効き、ヘッダーの後に本文が途切れることもあるので、本文を読み終えるまでを取得とする
-async function download(url: string, timeoutMs: number): Promise<string> {
+async function download(url: string, timeoutMs: number): Promise<Downloaded> {
 	let response: Response;
 	let body: string;
 	try {
@@ -55,5 +72,29 @@ async function download(url: string, timeoutMs: number): Promise<string> {
 			`取得できません（ステータスコード ${response.status}）: ${url}`,
 		);
 	}
-	return body;
+	return { body, contentType: response.headers.get("content-type") ?? "" };
+}
+
+// response.text() は常に UTF-8 として読む。ほかの文字コードを変換せずにエラーにするのは、
+// 文字化けした通知を送るより、購読を追加するときに気づけるほうがよく、対象のサイトはどれも UTF-8 だから
+function assertUtf8(contentType: string, body: string): void {
+	// RFC 7303 のとおり、Content-Type の charset を XML の宣言より優先する
+	const encoding =
+		contentType.match(/charset\s*=\s*"?([^";\s]+)/i)?.[1] ??
+		body.match(/^﻿?\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)["']/i)?.[1];
+	if (
+		encoding !== undefined &&
+		!UTF8_COMPATIBLE_ENCODINGS.has(encoding.toLowerCase())
+	) {
+		throw new FeedParseError(
+			`UTF-8 以外の文字コード（${encoding}）のフィードには対応していません`,
+		);
+	}
+}
+
+// Atom では、記事のリンクがフィードからの相対の URL のことがある
+function absoluteUrl(entryUrl: string, feedUrl: string): string {
+	return URL.canParse(entryUrl, feedUrl)
+		? new URL(entryUrl, feedUrl).href
+		: entryUrl;
 }

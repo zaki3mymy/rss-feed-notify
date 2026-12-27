@@ -1,8 +1,18 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FeedParseError } from "../src/feed.ts";
 import { FeedFetchError, fetchFeed } from "../src/fetch-feed.ts";
 import { createMockFeeds, type MockFeeds } from "./support/mock-feeds.ts";
 import { type Server, serve } from "./support/serve.ts";
+
+function encodingUrl(
+	header: string | null,
+	declaration: string | null,
+): string {
+	const url = new URL("/encoding", server.url);
+	if (header !== null) url.searchParams.set("header", header);
+	if (declaration !== null) url.searchParams.set("declaration", declaration);
+	return url.href;
+}
 
 let mock: MockFeeds;
 let server: Server;
@@ -97,4 +107,45 @@ test("接続できなければ、FeedFetchError にする", async () => {
 
 test("フィードではない応答は、FeedParseError にする", async () => {
 	await expect(fetchFeed(`${server.url}/html`)).rejects.toThrow(FeedParseError);
+});
+
+test("記事の相対の URL を、フィードの URL を基準に絶対の URL にする", async () => {
+	const feed = await fetchFeed(`${server.url}/feeds/atom-relative.xml`);
+
+	expect(feed.entries.map((e) => e.url)).toEqual([
+		`${server.url}/entries/1`,
+		`${server.url}/feeds/entries/2`,
+		"https://other.example.com/entries/3",
+	]);
+});
+
+describe("文字コード", () => {
+	test.each([
+		["Content-Type も宣言も UTF-8", "utf-8", "UTF-8"],
+		["どちらも書かれていない（XML の既定の UTF-8）", null, null],
+		["宣言だけが UTF-8", null, "utf-8"],
+		[
+			"Content-Type が UTF-8 なら、宣言が Shift_JIS でも Content-Type を優先する",
+			"UTF-8",
+			"Shift_JIS",
+		],
+		["US-ASCII は UTF-8 の一部なので読む", "us-ascii", null],
+	])("%s なら読む", async (_, header, declaration) => {
+		const feed = await fetchFeed(encodingUrl(header, declaration));
+
+		expect(feed.entries).toHaveLength(1);
+	});
+
+	test.each([
+		["Content-Type が Shift_JIS", "Shift_JIS", null],
+		["Content-Type がなく、宣言が EUC-JP", null, "EUC-JP"],
+	])(
+		"%s なら、文字化けした通知を送らないよう FeedParseError にする",
+		async (_, header, declaration) => {
+			const result = fetchFeed(encodingUrl(header, declaration));
+
+			await expect(result).rejects.toThrow(FeedParseError);
+			await expect(result).rejects.toThrow(header ?? declaration ?? "");
+		},
+	);
 });

@@ -18,19 +18,20 @@ const SLOW_RESPONSE_MS = 1_000;
 // - /redirect：/feeds/gigaviewer.xml への 301
 // - /redirect-invalid：URL として解釈できない Location の 301
 // - /html：フィードではない HTML
+// - /encoding?header=<文字コード>&declaration=<文字コード>：Content-Type の charset と XML の宣言の encoding を指定したフィード（省略したものは付けない）
 export function createMockFeeds(): MockFeeds {
 	const requests: Request[] = [];
 	return {
 		requests,
 		handle: async (request) => {
 			requests.push(request);
-			return respond(new URL(request.url).pathname);
+			return respond(new URL(request.url));
 		},
 	};
 }
 
-async function respond(path: string): Promise<Response> {
-	const [, kind, name] = path.split("/");
+async function respond(url: URL): Promise<Response> {
+	const [, kind, name] = url.pathname.split("/");
 	switch (kind) {
 		case "feeds":
 			return feed(name ?? "");
@@ -51,6 +52,11 @@ async function respond(path: string): Promise<Response> {
 				status: 301,
 				headers: { location: "http://[" },
 			});
+		case "encoding":
+			return encodedFeed(
+				url.searchParams.get("header"),
+				url.searchParams.get("declaration"),
+			);
 		case "html":
 			return new Response("<html><body>Not a feed</body></html>", {
 				headers: { "content-type": "text/html; charset=utf-8" },
@@ -58,6 +64,20 @@ async function respond(path: string): Promise<Response> {
 		default:
 			return new Response(null, { status: 404 });
 	}
+}
+
+// 本文は ASCII だけにし、宣言した文字コードで読んでも同じ文字になるようにする（判定だけを確かめるため）
+function encodedFeed(
+	header: string | null,
+	declaration: string | null,
+): Response {
+	const decl = declaration === null ? "" : ` encoding="${declaration}"`;
+	const xml = `<?xml version="1.0"${decl}?><rss version="2.0"><channel><title>feed</title><item><title>1</title><link>https://example.com/1</link></item></channel></rss>`;
+	const contentType =
+		header === null
+			? "application/rss+xml"
+			: `application/rss+xml; charset=${header}`;
+	return new Response(xml, { headers: { "content-type": contentType } });
 }
 
 function slowBody(xml: string): Response {
