@@ -49,6 +49,13 @@ test("リダイレクトはたどらず、移転先を含む FeedFetchError に�
 	]);
 });
 
+test("移転先が URL として解釈できなくても、Location の値をそのまま含む FeedFetchError にする", async () => {
+	const result = fetchFeed(`${server.url}/redirect-invalid`);
+
+	await expect(result).rejects.toThrow(FeedFetchError);
+	await expect(result).rejects.toThrow("http://[");
+});
+
 test("時間内に応答がなければ、FeedFetchError にする", async () => {
 	await expect(
 		fetchFeed(`${server.url}/slow`, { timeoutMs: 100 }),

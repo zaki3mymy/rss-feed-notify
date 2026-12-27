@@ -16,6 +16,7 @@ const SLOW_RESPONSE_MS = 1_000;
 // - /slow：SLOW_RESPONSE_MS 待ってから応答する（タイムアウトを確かめるため）
 // - /slow-body：ヘッダーと本文の最初だけをすぐに返し、残りを SLOW_RESPONSE_MS 後に返す
 // - /redirect：/feeds/gigaviewer.xml への 301
+// - /redirect-invalid：URL として解釈できない Location の 301
 // - /html：フィードではない HTML
 export function createMockFeeds(): MockFeeds {
 	const requests: Request[] = [];
@@ -44,6 +45,11 @@ async function respond(path: string): Promise<Response> {
 			return new Response(null, {
 				status: 301,
 				headers: { location: "/feeds/gigaviewer.xml" },
+			});
+		case "redirect-invalid":
+			return new Response(null, {
+				status: 301,
+				headers: { location: "http://[" },
 			});
 		case "html":
 			return new Response("<html><body>Not a feed</body></html>", {

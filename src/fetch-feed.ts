@@ -42,8 +42,12 @@ async function download(url: string, timeoutMs: number): Promise<string> {
 	}
 	const location = response.headers.get("location");
 	if (location !== null && response.status >= 300 && response.status < 400) {
+		// 相対の Location は絶対の URL にして見せる。解釈できない値は、そのまま見せる
+		const target = URL.canParse(location, url)
+			? new URL(location, url).href
+			: location;
 		throw new FeedFetchError(
-			`移転しています（ステータスコード ${response.status}、移転先 ${new URL(location, url)}）: ${url}`,
+			`移転しています（ステータスコード ${response.status}、移転先 ${target}）: ${url}`,
 		);
 	}
 	if (!response.ok) {
