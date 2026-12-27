@@ -1,0 +1,12 @@
+{
+	"name": "rss-feed-notify",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "biome check .",
+		"fmt": "biome check --write ."
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.11"
+	}
+}

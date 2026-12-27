@@ -15,4 +15,13 @@
 
 ## 開発のコマンド
 
-（実装したら足す）
+開発に使うツール（Node.js、pre-commit、gitleaks、actionlint）は `flake.nix` の devShell で入れる。direnv が使えれば、ディレクトリに入ると devShell に入る。使えなければ `nix develop` で入る。terraform は devShell に入れていないので、別に入れる。
+
+| コマンド | 内容 |
+|---|---|
+| `npm ci` | 依存を入れる |
+| `npm run lint` | Biome で lint とフォーマットを検査する |
+| `npm run fmt` | Biome で直せるものを直す |
+| `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |
+
+コミットするときは、devShell の中で `git commit` する。devShell の外では、pre-commit のフックが使うツールが見つからずに失敗する。
