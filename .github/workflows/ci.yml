@@ -1,0 +1,188 @@
+name: CI
+
+on:
+  # paths で絞らず、PR ごとに必ず起動する。CI result を必須チェックにするため、どの PR でも結果が報告されるようにする。
+  # 関係するファイルが変わっていない PR では、changes ジョブの判定でほかのジョブをスキップする
+  pull_request:
+    branches: [main, develop]
+  # キャッシュを保存するため。PR で保存したキャッシュはその PR でしか使えないので、develop への push で保存する。
+  # CD ができたら、nandemo-oshirase と同じく CD から呼ぶ（workflow_call）ようにし、push はやめる
+  push:
+    branches: [develop]
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  # PR で、CI の対象のファイルが変わったかを判定する。変わっていなければ、ほかのジョブはスキップする。
+  # push や workflow_call のときは、常にすべてのジョブを動かす
+  changes:
+    runs-on: ubuntu-latest
+    name: Detect changes
+    permissions:
+      contents: read
+      pull-requests: read # PR の変更ファイルの一覧を取るため
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      all_files: ${{ steps.filter.outputs.all_files }}
+
+    steps:
+      - name: Check changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "all_files=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 名前を変えたファイルは、変更前の名前も判定に入れる（src から外へ移した場合など）
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files.txt"
+          code=false
+          all_files=false
+          while IFS= read -r f; do
+            case "$f" in
+              src/* | test/* | scripts/* | tf/* | .github/workflows/* | \
+              package.json | package-lock.json | tsconfig.json | vitest.config.ts | biome.json | \
+              .pre-commit-config.yaml | flake.nix | flake.lock)
+                echo "matched: $f"
+                code=true
+                ;;
+            esac
+            # 検査の決まり（フックとツールのバージョン、ツールの設定と、package.json の scripts に書いたオプション）が変わったら、
+            # 変わっていないファイルも結果が変わりうるので、すべてのファイルを検査する
+            case "$f" in
+              .pre-commit-config.yaml | flake.nix | flake.lock | package.json | package-lock.json | tsconfig.json | biome.json)
+                all_files=true
+                ;;
+            esac
+          done < "$RUNNER_TEMP/files.txt"
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          echo "all_files=$all_files" | tee -a "$GITHUB_OUTPUT"
+
+  # pre-commit は flake.nix の devShell の中で実行する（ローカルと同じ Node.js・pre-commit・actionlint を使う）。
+  # Biome・型チェック・テストも pre-commit のフックで動かすので、コミット時と CI で同じ検査になる
+  pre-commit:
+    runs-on: ubuntu-latest
+    name: Pre-commit checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
+
+    steps:
+      # PR では、マージコミットとその親（マージ先のブランチ）との差分で、変わったファイルだけを検査するので、親まで取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # flakes は既定で有効。github: の入力の取得には github.token を使う
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+      # ツールが変わるのは flake.nix・flake.lock が変わったときだけなので、それをキーにする。
+      # キーが違う古いキャッシュは復元しない。復元すると、使わなくなったストアのパスまで新しいキャッシュに入り、
+      # キャッシュが大きくなり続ける
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save: ${{ env.SAVE_CACHE }}
+
+      # npm のパッケージのキャッシュと、pre-commit のフックの環境（pre-commit-hooks など）。
+      # 保存は最後のステップで、SAVE_CACHE のときだけ行う
+      - name: Restore npm and pre-commit cache
+        id: tool-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pre-commit
+          key: tools-${{ runner.os }}-${{ hashFiles('package-lock.json', '.pre-commit-config.yaml', 'flake.lock') }}
+          restore-keys: tools-${{ runner.os }}-
+
+      # devShell の用意（ツールの取得）を、ほかのステップと分けて時間を見られるようにする
+      - name: Set up dev shell
+        run: nix develop -c pre-commit --version
+
+      - name: Install dependencies
+        run: nix develop -c npm ci
+
+      # pre-commit/action は内部で Node.js 20 向けの actions/cache を使うため、直接実行する。
+      # gitleaks のフックはステージした変更だけを見て、CI では何も検査しないので飛ばす（gitleaks のジョブで検査する）。
+      # PR では、手元でコミットするときと同じく、変わったファイルだけを検査する（changes ジョブの all_files を参照）
+      - name: Run pre-commit
+        env:
+          SKIP: gitleaks-system
+          ALL_FILES: ${{ needs.changes.outputs.all_files }}
+        run: |
+          if [ "$ALL_FILES" = "true" ]; then
+            target=(--all-files)
+          else
+            target=(--from-ref HEAD^1 --to-ref HEAD)
+          fi
+          nix develop -c pre-commit run "${target[@]}" --show-diff-on-failure --color=always
+
+      - name: Save npm and pre-commit cache
+        if: env.SAVE_CACHE == 'true' && steps.tool-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pre-commit
+          key: ${{ steps.tool-cache.outputs.cache-primary-key }}
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    name: Secret scan (gitleaks)
+    permissions:
+      contents: read
+
+    steps:
+      # マージ先のブランチにないコミットをたどるので、履歴をすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+      # 手元と同じバージョンの gitleaks を使うため、flake.nix の devShell の中で実行する。
+      # キャッシュの保存は pre-commit のジョブが行うので、ここでは読むだけにする
+      - name: Restore Nix store cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save: false
+
+      # PR では PR のコミット（マージ先のブランチにないコミット）を、push のときは取り込んだコミットを検査する
+      - name: Run gitleaks
+        run: nix develop -c gitleaks git --redact --no-banner --verbose --log-opts="HEAD^1..HEAD"
+
+  # CI の結果をまとめる。ruleset では、このジョブを必須チェックにする。
+  # 必ず動いて結果を報告するので、関係するファイルが変わっていない PR でも、必須チェックが待機中のまま残らない。
+  # どれかのジョブが失敗・キャンセルなら失敗にし、スキップは成功として扱う
+  ci-result:
+    runs-on: ubuntu-latest
+    name: CI result
+    if: always()
+    needs: [changes, pre-commit, gitleaks]
+    permissions: {}
+
+    steps:
+      - name: Check job results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$NEEDS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
+            echo "::error::Some jobs failed or were cancelled"
+            exit 1
+          fi

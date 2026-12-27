@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>作品B - サンプル静画（マンガ）</title>
+    <link>https://nico.example.com/comic/200</link>
+    <description><![CDATA[作品B の更新情報です]]></description>
+    <pubDate>Sat, 26 Dec 2026 23:00:39 +0900</pubDate>
+    <language>ja</language>
+    <copyright>© Sample</copyright>
+
+      <item>
+        <title>作品B 第35話</title>
+        <link>https://nico.example.com/watch/mg235</link>
+        <description><![CDATA[
+          <p class="nicoseiga-thumbnail">
+            <img src="https://nico.example.com/thumb/235q?1796880652" border="0" />
+          </p>
+          <p class="nicoseiga-description"></p>
+          <p class="nicoseiga-info"><small>
+            <strong class="nico-info-date">2026年12月24日 11:00 更新</strong>
+          </small></p>
+        ]]></description>
+        <guid isPermaLink="false">bd7529c03a65cd88506ba0f0ef075e53</guid>
+        <pubDate>Thu, 24 Dec 2026 11:00:00 +0900</pubDate>
+      </item>
+      <item>
+        <title>作品B 第34話</title>
+        <link>https://nico.example.com/watch/mg234</link>
+        <description><![CDATA[
+          <p class="nicoseiga-thumbnail">
+            <img src="https://nico.example.com/thumb/234q?1796192150" border="0" />
+          </p>
+        ]]></description>
+        <guid isPermaLink="false">7363b3c0d777da335df4c1ed654bf294</guid>
+        <pubDate>Thu, 03 Dec 2026 11:00:00 +0900</pubDate>
+      </item>
+</channel>
+</rss>
