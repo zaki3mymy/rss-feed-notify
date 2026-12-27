@@ -13,6 +13,7 @@ export type Statement = {
 export type Subscription = {
 	id: number;
 	feedUrl: string;
+	title: string | null;
 	initialized: boolean;
 };
 
@@ -29,20 +30,26 @@ export async function dueSubscriptions(
 	db: Database,
 	limit: number,
 ): Promise<Subscription[]> {
-	// まだ確認していない購読を先に、確認した日時が古い順にする。40 件を超えても、すべての購読が順に確認されるように
+	// まだ確認していない購読を先に、確認した日時が古い順にする。limit を超えても、すべての購読が順に確認されるように
 	const { results } = await db
 		.prepare(
-			`SELECT id, feed_url, initialized_at IS NOT NULL AS initialized
+			`SELECT id, feed_url, title, initialized_at IS NOT NULL AS initialized
 			FROM subscriptions
 			WHERE paused = 0
 			ORDER BY last_checked_at IS NOT NULL, last_checked_at, id
 			LIMIT ?`,
 		)
 		.bind(limit)
-		.all<{ id: number; feed_url: string; initialized: number }>();
+		.all<{
+			id: number;
+			feed_url: string;
+			title: string | null;
+			initialized: number;
+		}>();
 	return results.map((row) => ({
 		id: row.id,
 		feedUrl: row.feed_url,
+		title: row.title,
 		initialized: row.initialized === 1,
 	}));
 }

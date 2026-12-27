@@ -2,7 +2,7 @@
 CREATE TABLE subscriptions (
   id INTEGER PRIMARY KEY,
   feed_url TEXT NOT NULL UNIQUE,
-  -- フィードの作品名。一覧と通知の表示に使う
+  -- フィードの作品名。一覧の表示と、取得したフィードの作品名が空のときの通知の表示に使う
   title TEXT,
   paused INTEGER NOT NULL DEFAULT 0,
   -- NULL なら、購読を追加してから一度も確認できていない（次の確認では通知せずに記録するだけにする）

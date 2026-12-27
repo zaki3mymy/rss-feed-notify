@@ -345,6 +345,23 @@ test("初めての確認でフィードを取得できなければ、記録せ�
 		title: null,
 	});
 	expect(await notifiedIds(env.db, id)).toEqual([]);
+
+	// サイトが直って取得できるようになった（URL を差し替えて再現する）
+	await env.db
+		.prepare("UPDATE subscriptions SET feed_url = ? WHERE id = ?")
+		.bind(`${FEEDS}/feeds/gigaviewer.xml`, id)
+		.run();
+	await env.run("2026-12-27T01:05:00Z");
+
+	expect(env.notify.requests).toEqual([]);
+	expect(await notifiedIds(env.db, id)).toEqual([
+		"giga_sample:episode:1001",
+		"giga_sample:episode:1002",
+	]);
+	expect(await subscription(env.db, id)).toMatchObject({
+		initialized_at: "2026-12-27T01:05:00.000Z",
+		last_error: null,
+	});
 });
 
 test("一時停止中の購読は、確認しない", async () => {
@@ -421,3 +438,19 @@ test("1回の確認で取得するのは、最後に確認した日時が古い�
 	).toBe(true);
 	// 42 件の購読を入れて 40 件を取得するので、既定の 5 秒では足りないことがある
 }, 30_000);
+
+test("取得したフィードの作品名が空なら、保存した作品名で通知する", async () => {
+	const env = await start();
+	const id = await subscribe(env.db, "/feeds/no-title.xml");
+	await env.db
+		.prepare("UPDATE subscriptions SET title = '保存した作品名' WHERE id = ?")
+		.bind(id)
+		.run();
+
+	await env.run("2026-12-27T00:05:00Z");
+
+	expect(env.notify.requests[0]?.body.messages[0]).toContain(
+		"【保存した作品名】\n第1話",
+	);
+	expect((await subscription(env.db, id))?.title).toBe("保存した作品名");
+});

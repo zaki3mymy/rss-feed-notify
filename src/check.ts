@@ -1,3 +1,4 @@
+import { mapConcurrently } from "./concurrency.ts";
 import { describeError } from "./describe-error.ts";
 import { fetchFeed } from "./fetch-feed.ts";
 import { type Notice, packMessages } from "./message.ts";
@@ -15,6 +16,9 @@ import {
 
 // Workers の無料プランは、1回の実行で外へのリクエストが 50 回まで。通知の送信の分を残す（docs/DESIGN.md）
 export const MAX_SUBSCRIPTIONS_PER_RUN = 40;
+
+// Workers で同時に開ける接続の数（docs/DESIGN.md）
+const MAX_CONCURRENT_FETCHES = 6;
 
 type Checked = {
 	result: CheckResult;
@@ -34,8 +38,10 @@ export async function check(
 	if (subscriptions.length === 0) {
 		return;
 	}
-	const checked = await Promise.all(
-		subscriptions.map((subscription) => checkOne(db, subscription, now)),
+	const checked = await mapConcurrently(
+		subscriptions,
+		MAX_CONCURRENT_FETCHES,
+		(subscription) => checkOne(db, subscription, now),
 	);
 	// 確認の結果と初めての確認の記録は、通知の成否に関係なく残す
 	await db.batch([
@@ -95,7 +101,8 @@ async function checkOne(
 			initialEntryIds: [],
 			notices: newEntries(feed.entries, notified, now).map((entry) => ({
 				subscriptionId: subscription.id,
-				feedTitle: feed.title,
+				// フィードの作品名が空でも、どの作品の新着か分かるように、保存した作品名か URL を使う
+				feedTitle: feed.title || subscription.title || subscription.feedUrl,
 				entry,
 			})),
 		};
