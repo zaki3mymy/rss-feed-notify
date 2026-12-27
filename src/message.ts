@@ -32,6 +32,8 @@ const BLOCK_SEPARATOR = "\n\n";
 
 const ELLIPSIS = "…";
 
+const URL_OMITTED = "（URL が長すぎるため省略）";
+
 export function packMessages(
 	notices: Notice[],
 	{ maxMessages = MAX_MESSAGES, maxLength = MAX_LENGTH }: PackOptions = {},
@@ -79,15 +81,15 @@ function header(sentCount: number, restCount: number): string {
 }
 
 // 1件で上限を超える記事は、作品名とタイトルを切り詰めて、どのメッセージにも収まるようにする。
-// 収まらない記事を残すと、毎回送れずに残り続けるため。URL は開けなくなるので切り詰めない
+// 収まらない記事を残すと、毎回送れずに残り続けるため。URL は切り詰めると開けなくなるので切り詰めず、
+// URL だけで上限を超えるときは、URL の代わりに省略したことを書く（どの作品の新着かは分かるように）
 function formatBlock(notice: Notice, limit: number): string {
+	const titles = `【${notice.feedTitle}】\n${notice.entry.title}`;
 	const url = notice.entry.url;
-	const room = limit - url.length - "\n".length;
-	const titles = truncate(
-		`【${notice.feedTitle}】\n${notice.entry.title}`,
-		room,
-	);
-	return titles ? `${titles}\n${url}` : truncate(url, limit);
+	const link =
+		limit - url.length - "\n".length > ELLIPSIS.length ? url : URL_OMITTED;
+	const truncated = truncate(titles, limit - link.length - "\n".length);
+	return truncated ? `${truncated}\n${link}` : link;
 }
 
 function truncate(text: string, limit: number): string {

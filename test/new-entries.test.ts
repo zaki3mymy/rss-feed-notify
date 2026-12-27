@@ -56,3 +56,11 @@ test("購読を追加して初めての確認で記録する記事は、公開�
 
 	expect(ids(publishedEntries(entries, NOW))).toEqual(["a"]);
 });
+
+test("同じ ID の1つ目が未来の記事でも、公開済みの2つ目を新着にする", () => {
+	const future = entry("a", "2026-12-28T00:00:00Z");
+	const published = entry("a", "2026-12-26T00:00:00Z");
+
+	expect(newEntries([future, published], new Set(), NOW)).toEqual([published]);
+	expect(publishedEntries([future, published], NOW)).toEqual([published]);
+});

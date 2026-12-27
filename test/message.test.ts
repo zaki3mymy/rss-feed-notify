@@ -136,5 +136,25 @@ test("既定では、LINE の上限（1件 5000 文字、5件まで）で詰め�
 	for (const message of messages) {
 		expect(message.length).toBeLessThanOrEqual(5000);
 	}
+	// 記事1件は区切りを含めて 130 文字ほどなので、上限が 5000 なら2件目以降は 4800 文字を超えるまで詰まる
+	for (const message of messages.slice(1)) {
+		expect(message.length).toBeGreaterThan(4800);
+	}
 	expect(sent.length).toBeLessThan(200);
+});
+
+test("URL だけで上限を超える記事は、作品名とタイトルを残し、URL の代わりに省略したことを書く", () => {
+	const notices = [
+		notice("1", {
+			feedTitle: "作品X",
+			url: `https://example.com/${"a".repeat(300)}`,
+		}),
+	];
+
+	const { messages, sent } = packMessages(notices, { maxLength: 300 });
+
+	expect(sent).toEqual(notices);
+	expect(messages[0]?.length).toBeLessThanOrEqual(300);
+	expect(messages[0]).toContain("【作品X】\n第1話\n（URL が長すぎるため省略）");
+	expect(messages[0]).not.toContain("https://");
 });
