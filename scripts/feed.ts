@@ -1,6 +1,7 @@
 // フィードを取得し、作品名と記事を表示する（npm run feed -- <URL>）。
 // 購読する前に、そのフィードを読めるかを手で確かめるため
 
+import { describeError } from "../src/describe-error.ts";
 import type { Feed, FeedEntry } from "../src/feed.ts";
 import { fetchFeed } from "../src/fetch-feed.ts";
 
@@ -34,23 +35,6 @@ async function main(args: string[]): Promise<number> {
 		console.error(describeError(error));
 		return 1;
 	}
-}
-
-// 通信の失敗は、FeedFetchError の cause（Node の fetch では、さらにその cause）にだけ本当の原因
-// （名前解決の失敗、接続の拒否、タイムアウトなど）が入る。URL を直せばよいのかを判断できるよう、最後までたどって出す
-function describeError(error: unknown): string {
-	const lines: string[] = [];
-	let current: unknown = error;
-	while (current instanceof Error) {
-		lines.push(
-			`${lines.length === 0 ? "" : "原因: "}${current.name}: ${current.message}`,
-		);
-		current = current.cause;
-	}
-	if (current !== undefined) {
-		lines.push(`${lines.length === 0 ? "" : "原因: "}${String(current)}`);
-	}
-	return lines.join("\n");
 }
 
 function format(feed: Feed): string {
