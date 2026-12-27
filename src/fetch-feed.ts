@@ -31,11 +31,20 @@ async function download(url: string, timeoutMs: number): Promise<string> {
 	try {
 		response = await fetch(url, {
 			headers: { "user-agent": USER_AGENT },
+			// Workers ではリダイレクトの先へのリクエストも、1回の実行の上限（50回）に数えられる。
+			// たどると、1件の取得に使う回数が決まらず、通知の送信まで上限で失敗しうるので、たどらない
+			redirect: "manual",
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 		body = await response.text();
 	} catch (error) {
 		throw new FeedFetchError(`取得できません: ${url}`, { cause: error });
+	}
+	const location = response.headers.get("location");
+	if (location !== null && response.status >= 300 && response.status < 400) {
+		throw new FeedFetchError(
+			`移転しています（ステータスコード ${response.status}、移転先 ${new URL(location, url)}）: ${url}`,
+		);
 	}
 	if (!response.ok) {
 		throw new FeedFetchError(

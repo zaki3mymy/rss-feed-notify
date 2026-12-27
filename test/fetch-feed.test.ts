@@ -39,6 +39,16 @@ test("200 番台以外の応答は、ステータスコードを含む FeedFetch
 	await expect(result).rejects.toThrow("503");
 });
 
+test("リダイレクトはたどらず、移転先を含む FeedFetchError にする（1件の取得に使うリクエストを1回にするため）", async () => {
+	const result = fetchFeed(`${server.url}/redirect`);
+
+	await expect(result).rejects.toThrow(FeedFetchError);
+	await expect(result).rejects.toThrow("/feeds/gigaviewer.xml");
+	expect(mock.requests.map((r) => new URL(r.url).pathname)).toEqual([
+		"/redirect",
+	]);
+});
+
 test("時間内に応答がなければ、FeedFetchError にする", async () => {
 	await expect(
 		fetchFeed(`${server.url}/slow`, { timeoutMs: 100 }),

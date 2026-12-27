@@ -15,6 +15,7 @@ const SLOW_RESPONSE_MS = 1_000;
 // - /status/<コード>：そのステータスコードの空の応答
 // - /slow：SLOW_RESPONSE_MS 待ってから応答する（タイムアウトを確かめるため）
 // - /slow-body：ヘッダーと本文の最初だけをすぐに返し、残りを SLOW_RESPONSE_MS 後に返す
+// - /redirect：/feeds/gigaviewer.xml への 301
 // - /html：フィードではない HTML
 export function createMockFeeds(): MockFeeds {
 	const requests: Request[] = [];
@@ -39,6 +40,11 @@ async function respond(path: string): Promise<Response> {
 			return feed("gigaviewer.xml");
 		case "slow-body":
 			return slowBody(await feed("gigaviewer.xml").text());
+		case "redirect":
+			return new Response(null, {
+				status: 301,
+				headers: { location: "/feeds/gigaviewer.xml" },
+			});
 		case "html":
 			return new Response("<html><body>Not a feed</body></html>", {
 				headers: { "content-type": "text/html; charset=utf-8" },
