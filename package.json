@@ -1,0 +1,12 @@
+{
+	"name": "rss-feed-notify",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "biome check --no-errors-on-unmatched",
+		"fmt": "biome check --write --no-errors-on-unmatched"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.11"
+	}
+}

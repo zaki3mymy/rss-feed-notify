@@ -1,0 +1,17 @@
+# Node
+node_modules/
+
+# ビルドの成果物（esbuild で作り、Terraform で Worker に上げる）
+dist/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# direnv（nix develop のキャッシュ）
+.direnv/
+
+# OS
+.DS_Store

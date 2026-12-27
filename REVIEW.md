@@ -34,4 +34,5 @@ Claude による PR のレビュー（[claude-review.yml](.github/workflows/clau
 - 片方だけ変えると壊れるもの
   - Terraform で定義する Worker のバインディング（D1、シークレット）と、コードが読む名前
   - Terraform の Cron の式と、ドキュメントに書いた確認の間隔
+  - `package.json` の scripts と、`.pre-commit-config.yaml`・CI のワークフローでのツールの呼び方。ツール（Biome など）は scripts から呼び、オプションを scripts だけに書く
 - PR の本文の「リスクと戻し方」：差分から分かるリスクや、revert だけでは戻らない変更（D1 のマイグレーション、送信済みの通知）が抜けていないか
