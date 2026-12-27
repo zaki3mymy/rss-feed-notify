@@ -11,9 +11,11 @@ export type Server = {
 };
 
 // Fetch API の形のハンドラーを、localhost の HTTP サーバーで動かす。
-// テストで fetch を差し替えずに、実際に HTTP で取得するところまで確かめるため
+// テストで fetch を差し替えずに、実際に HTTP で取得するところまで確かめるため。
+// port を省くと空いているポートを使う（テストを並べて動かしてもぶつからないため）
 export async function serve(
 	handle: (request: Request) => Promise<Response>,
+	port = 0,
 ): Promise<Server> {
 	const server = createServer((req, res) => {
 		// ハンドラーが失敗しても応答を返す。返さないと、クライアントがタイムアウトまで待ち、
@@ -28,10 +30,12 @@ export async function serve(
 				res.end();
 			});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
+	await new Promise<void>((resolve) =>
+		server.listen(port, "127.0.0.1", resolve),
+	);
+	const address = server.address() as AddressInfo;
 	return {
-		url: `http://127.0.0.1:${port}`,
+		url: `http://127.0.0.1:${address.port}`,
 		close: () =>
 			new Promise((resolve) => {
 				// 応答を待たせているリクエスト（/slow）があっても、すぐに閉じる
