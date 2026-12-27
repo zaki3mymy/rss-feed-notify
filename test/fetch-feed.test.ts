@@ -45,6 +45,12 @@ test("時間内に応答がなければ、FeedFetchError にする", async () =>
 	).rejects.toThrow(FeedFetchError);
 });
 
+test("ヘッダーの後、本文が時間内に届ききらなければ、FeedFetchError にする", async () => {
+	await expect(
+		fetchFeed(`${server.url}/slow-body`, { timeoutMs: 100 }),
+	).rejects.toThrow(FeedFetchError);
+});
+
 test("接続できなければ、FeedFetchError にする", async () => {
 	const url = `${server.url}/feeds/gigaviewer.xml`;
 	await server.close();

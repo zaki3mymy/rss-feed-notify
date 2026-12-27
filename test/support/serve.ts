@@ -44,7 +44,14 @@ function toRequest(req: IncomingMessage): Request {
 	});
 }
 
+// 本文を読み切ってからまとめて送ると、「ヘッダーの後に本文が遅れて届く」場合を再現できないので、届いた順に送る
 async function write(res: ServerResponse, response: Response): Promise<void> {
 	res.writeHead(response.status, Object.fromEntries(response.headers));
-	res.end(Buffer.from(await response.arrayBuffer()));
+	res.flushHeaders();
+	if (response.body) {
+		for await (const chunk of response.body) {
+			res.write(chunk);
+		}
+	}
+	res.end();
 }

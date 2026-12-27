@@ -21,12 +21,19 @@ export async function fetchFeed(
 	url: string,
 	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
 ): Promise<Feed> {
+	return parseFeed(await download(url, timeoutMs));
+}
+
+// タイムアウトは本文を読み終えるまで効き、ヘッダーの後に本文が途切れることもあるので、本文を読み終えるまでを取得とする
+async function download(url: string, timeoutMs: number): Promise<string> {
 	let response: Response;
+	let body: string;
 	try {
 		response = await fetch(url, {
 			headers: { "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout(timeoutMs),
 		});
+		body = await response.text();
 	} catch (error) {
 		throw new FeedFetchError(`取得できません: ${url}`, { cause: error });
 	}
@@ -35,5 +42,5 @@ export async function fetchFeed(
 			`取得できません（ステータスコード ${response.status}）: ${url}`,
 		);
 	}
-	return parseFeed(await response.text());
+	return body;
 }

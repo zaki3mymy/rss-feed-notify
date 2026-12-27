@@ -14,6 +14,7 @@ const SLOW_RESPONSE_MS = 1_000;
 // - /feeds/<名前>：test/fixtures/<名前> のフィード
 // - /status/<コード>：そのステータスコードの空の応答
 // - /slow：SLOW_RESPONSE_MS 待ってから応答する（タイムアウトを確かめるため）
+// - /slow-body：ヘッダーと本文の最初だけをすぐに返し、残りを SLOW_RESPONSE_MS 後に返す
 // - /html：フィードではない HTML
 export function createMockFeeds(): MockFeeds {
 	const requests: Request[] = [];
@@ -36,6 +37,8 @@ async function respond(path: string): Promise<Response> {
 		case "slow":
 			await new Promise((resolve) => setTimeout(resolve, SLOW_RESPONSE_MS));
 			return feed("gigaviewer.xml");
+		case "slow-body":
+			return slowBody(await feed("gigaviewer.xml").text());
 		case "html":
 			return new Response("<html><body>Not a feed</body></html>", {
 				headers: { "content-type": "text/html; charset=utf-8" },
@@ -43,6 +46,22 @@ async function respond(path: string): Promise<Response> {
 		default:
 			return new Response(null, { status: 404 });
 	}
+}
+
+function slowBody(xml: string): Response {
+	const encoder = new TextEncoder();
+	const half = Math.floor(xml.length / 2);
+	const body = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			controller.enqueue(encoder.encode(xml.slice(0, half)));
+			await new Promise((resolve) => setTimeout(resolve, SLOW_RESPONSE_MS));
+			controller.enqueue(encoder.encode(xml.slice(half)));
+			controller.close();
+		},
+	});
+	return new Response(body, {
+		headers: { "content-type": "application/rss+xml; charset=utf-8" },
+	});
 }
 
 function feed(name: string): Response {
