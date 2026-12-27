@@ -102,6 +102,7 @@ describe("RSS 2.0", () => {
 	});
 
 	test("数字だけのタイトルも、文字列のまま読む", () => {
+		expect("CI が失敗を検出するかの確認").toBe("わざと失敗させる");
 		const feed = parseFeed(
 			rss("<item><title>007</title><link>https://example.com/1</link></item>"),
 		);
