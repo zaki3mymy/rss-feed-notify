@@ -16,7 +16,17 @@ export async function serve(
 	handle: (request: Request) => Promise<Response>,
 ): Promise<Server> {
 	const server = createServer((req, res) => {
-		void handle(toRequest(req)).then((response) => write(res, response));
+		// ハンドラーが失敗しても応答を返す。返さないと、クライアントがタイムアウトまで待ち、
+		// 未処理の拒否でテストやプロセスが原因の分かりにくい形で止まるため
+		void handle(toRequest(req))
+			.then((response) => write(res, response))
+			.catch((error: unknown) => {
+				console.error(error);
+				if (!res.headersSent) {
+					res.writeHead(500);
+				}
+				res.end();
+			});
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const { port } = server.address() as AddressInfo;

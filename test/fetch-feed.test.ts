@@ -56,6 +56,15 @@ test("移転先が URL として解釈できなくても、Location の値をそ
 	await expect(result).rejects.toThrow("http://[");
 });
 
+test("ないフィードを指定すると、404 の FeedFetchError にする（モックがエラーで止まらない）", async () => {
+	const result = fetchFeed(`${server.url}/feeds/missing.xml`, {
+		timeoutMs: 1_000,
+	});
+
+	await expect(result).rejects.toThrow(FeedFetchError);
+	await expect(result).rejects.toThrow("404");
+});
+
 test("時間内に応答がなければ、FeedFetchError にする", async () => {
 	await expect(
 		fetchFeed(`${server.url}/slow`, { timeoutMs: 100 }),

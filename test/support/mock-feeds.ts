@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 // Fetch API の形（Request を受けて Response を返す）にしておく。テストでは Node の HTTP サーバーに載せ、
 // E2E では Miniflare の outboundService にそのまま渡せるようにするため
@@ -81,10 +81,11 @@ function feed(name: string): Response {
 	if (!/^[\w-]+\.xml$/.test(name)) {
 		return new Response(null, { status: 404 });
 	}
-	const xml = readFileSync(
-		new URL(`../fixtures/${name}`, import.meta.url),
-		"utf8",
-	);
+	const path = new URL(`../fixtures/${name}`, import.meta.url);
+	if (!existsSync(path)) {
+		return new Response(null, { status: 404 });
+	}
+	const xml = readFileSync(path, "utf8");
 	return new Response(xml, {
 		headers: { "content-type": "application/rss+xml; charset=utf-8" },
 	});
