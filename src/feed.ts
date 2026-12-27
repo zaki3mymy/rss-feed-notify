@@ -1,4 +1,7 @@
-import { XMLParser, XMLValidator } from "fast-xml-parser";
+// XML のライブラリを使わず、必要な要素だけを正規表現で取り出す。
+// 読むのは作品名と、記事の ID・タイトル・URL・公開日だけで、汎用の XML パーサー（と、その推移的な依存）を
+// 本番の Worker に入れて更新し続ける手間に見合わないため。
+// DOCTYPE のエンティティは展開しないので、外部のエンティティを読みに行くことも、大量に展開することもない
 
 export type FeedEntry = {
 	id: string;
@@ -12,22 +15,18 @@ export type Feed = {
 	entries: FeedEntry[];
 };
 
-type XmlNode = Record<string, unknown>;
+type XmlElement = {
+	attributes: string;
+	content: string;
+};
 
-const ARRAY_PATHS = new Set([
-	"rss.channel.item",
-	"feed.entry",
-	"feed.entry.link",
-]);
-
-const parser = new XMLParser({
-	ignoreAttributes: false,
-	attributeNamePrefix: "@_",
-	// 既定では "007" のような値が数値になり、タイトルの先頭の 0 が消えるため
-	parseTagValue: false,
-	// 要素が1つだけのときに、配列ではなくオブジェクトになるのを防ぐ
-	isArray: (_name, jpath) => ARRAY_PATHS.has(String(jpath)),
-});
+const PREDEFINED_ENTITIES: Record<string, string> = {
+	amp: "&",
+	lt: "<",
+	gt: ">",
+	quot: '"',
+	apos: "'",
+};
 
 export class FeedParseError extends Error {
 	constructor(message: string, options?: ErrorOptions) {
@@ -37,74 +36,66 @@ export class FeedParseError extends Error {
 }
 
 export function parseFeed(xml: string): Feed {
-	const doc = parseXml(xml);
-	const channel = child(child(doc, "rss"), "channel");
+	// DOCTYPE の中（エンティティの定義の値など）にある <rss> などを、要素と取り違えないため
+	const body = xml.replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/i, "");
+	const channel = firstElement(
+		firstElement(body, "rss")?.content ?? "",
+		"channel",
+	);
 	if (channel) {
-		return parseRss(channel);
+		return parseRss(channel.content);
 	}
-	const atom = child(doc, "feed");
+	const atom = firstElement(body, "feed");
 	if (atom) {
-		return parseAtom(atom);
+		return parseAtom(atom.content);
 	}
 	throw new FeedParseError("RSS でも Atom でもありません");
 }
 
-function parseXml(xml: string): XmlNode {
-	const validation = XMLValidator.validate(xml);
-	if (validation !== true) {
-		throw new FeedParseError(`XML として読めません: ${validation.err.msg}`);
-	}
-	try {
-		return parser.parse(xml) as XmlNode;
-	} catch (error) {
-		// 外部のエンティティを含むときや、エンティティの展開の上限を超えたときは、パーサーが例外を投げる。
-		// ほかのフィードの確認を続けられるよう、呼び出し元が見分けられる FeedParseError にする
-		throw new FeedParseError("XML として読めません", { cause: error });
-	}
-}
-
-function parseRss(channel: XmlNode): Feed {
-	const entries = children(channel, "item").flatMap((item) => {
-		const url = text(item.link);
+function parseRss(channel: string): Feed {
+	const entries = elements(channel, "item").flatMap(({ content }) => {
+		const url = childText(content, "link");
 		if (!url) {
 			return [];
 		}
 		return [
 			{
-				id: text(item.guid) || url,
-				title: text(item.title),
+				id: childText(content, "guid") || url,
+				title: childText(content, "title"),
 				url,
-				publishedAt: parseDate(text(item.pubDate)),
+				publishedAt: parseDate(childText(content, "pubDate")),
 			},
 		];
 	});
-	return { title: text(channel.title), entries };
+	return { title: childText(beforeFirst(channel, "item"), "title"), entries };
 }
 
-function parseAtom(feed: XmlNode): Feed {
-	const entries = children(feed, "entry").flatMap((entry) => {
-		const url = alternateLink(children(entry, "link"));
+function parseAtom(feed: string): Feed {
+	const entries = elements(feed, "entry").flatMap(({ content }) => {
+		const url = alternateLink(elements(content, "link"));
 		if (!url) {
 			return [];
 		}
 		return [
 			{
-				id: text(entry.id) || url,
-				title: text(entry.title),
+				id: childText(content, "id") || url,
+				title: childText(content, "title"),
 				url,
-				publishedAt: parseDate(text(entry.published) || text(entry.updated)),
+				publishedAt: parseDate(
+					childText(content, "published") || childText(content, "updated"),
+				),
 			},
 		];
 	});
-	return { title: text(feed.title), entries };
+	return { title: childText(beforeFirst(feed, "entry"), "title"), entries };
 }
 
-function alternateLink(links: XmlNode[]): string {
-	const link = links.find((l) => {
-		const rel = text(l["@_rel"]);
+function alternateLink(links: XmlElement[]): string {
+	const link = links.find(({ attributes }) => {
+		const rel = attribute(attributes, "rel");
 		return rel === "" || rel === "alternate";
 	});
-	return link ? text(link["@_href"]) : "";
+	return link ? attribute(link.attributes, "href") : "";
 }
 
 function parseDate(value: string): Date | null {
@@ -115,27 +106,70 @@ function parseDate(value: string): Date | null {
 	return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// 属性のある要素（<guid isPermaLink="false">…</guid> など）は、本文が "#text" に入る
-function text(value: unknown): string {
-	if (typeof value === "string") {
-		return value.trim();
-	}
-	if (isNode(value)) {
-		return text(value["#text"]);
-	}
-	return "";
+// チャンネルやフィードの作品名を、記事の <title> と取り違えないように、最初の記事より前だけを見る
+function beforeFirst(content: string, name: string): string {
+	const index = content.search(openTag(name));
+	return index === -1 ? content : content.slice(0, index);
 }
 
-function child(node: XmlNode | undefined, name: string): XmlNode | undefined {
-	const value = node?.[name];
-	return isNode(value) ? value : undefined;
+function childText(content: string, name: string): string {
+	const element = firstElement(content, name);
+	return element ? text(element.content) : "";
 }
 
-function children(node: XmlNode, name: string): XmlNode[] {
-	const value = node[name];
-	return Array.isArray(value) ? value.filter(isNode) : [];
+function firstElement(content: string, name: string): XmlElement | undefined {
+	return elements(content, name)[0];
 }
 
-function isNode(value: unknown): value is XmlNode {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+// 要素の名前は完全に一致させる。<link> を探すときに <atom:link> や <linkx> を拾わないため
+function elements(content: string, name: string): XmlElement[] {
+	const pattern = new RegExp(
+		`<${name}(?=[\\s/>])([^>]*?)(?:/>|>([\\s\\S]*?)</${name}\\s*>)`,
+		"g",
+	);
+	return Array.from(content.matchAll(pattern), (match) => ({
+		attributes: match[1] ?? "",
+		content: match[2] ?? "",
+	}));
+}
+
+function openTag(name: string): RegExp {
+	return new RegExp(`<${name}(?=[\\s/>])`);
+}
+
+function attribute(attributes: string, name: string): string {
+	const match = attributes.match(
+		new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`),
+	);
+	return match ? decodeEntities(match[1] ?? match[2] ?? "").trim() : "";
+}
+
+// CDATA の中は文字参照を戻さずにそのまま読み、外だけを戻す
+function text(content: string): string {
+	return content
+		.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
+		.map((part) =>
+			part.startsWith("<![CDATA[") ? part.slice(9, -3) : decodeEntities(part),
+		)
+		.join("")
+		.trim();
+}
+
+function decodeEntities(value: string): string {
+	return value.replace(
+		/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi,
+		(
+			entity,
+			hex: string | undefined,
+			dec: string | undefined,
+			named: string | undefined,
+		) => {
+			if (named !== undefined) {
+				return PREDEFINED_ENTITIES[named] ?? entity;
+			}
+			const codePoint =
+				hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+			return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+		},
+	);
 }

@@ -109,6 +109,26 @@ describe("RSS 2.0", () => {
 		expect(feed.entries[0]?.title).toBe("007");
 	});
 
+	test("定義済みの文字参照と数値の文字参照を戻し、CDATA の中はそのまま読む", () => {
+		const feed = parseFeed(
+			rss(
+				"<item><title>A&#39;s &#x3042; &quot;q&quot; &amp;amp; &lt;b&gt;<![CDATA[ &amp; <i>]]></title><link>https://example.com/1</link></item>",
+			),
+		);
+
+		expect(feed.entries[0]?.title).toBe(`A's あ "q" &amp; <b> &amp; <i>`);
+	});
+
+	test("名前空間の付いた同じ名前の要素（atom:link）を、リンクと取り違えない", () => {
+		const feed = parseFeed(
+			rss(
+				'<item><atom:link href="https://example.com/self" rel="self"/><link>https://example.com/1</link></item>',
+			),
+		);
+
+		expect(feed.entries[0]?.url).toBe("https://example.com/1");
+	});
+
 	test("公開日がないか読めない記事は、公開日を null にする", () => {
 		const feed = parseFeed(
 			rss(
@@ -159,14 +179,14 @@ describe("フィードでないもの", () => {
 });
 
 describe("外から来るデータ（docs/SECURITY.md）", () => {
-	test("外部のエンティティを含むフィードは、読みに行かずに FeedParseError にする", () => {
+	test("外部のエンティティは、読みに行かず、展開もしない", () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch");
 		const xml = `<?xml version="1.0"?>
 <!DOCTYPE rss [<!ENTITY ext SYSTEM "https://attacker.example.com/secret">]>
 <rss version="2.0"><channel><title>作品&ext;</title>
 <item><title>第1話</title><link>https://example.com/1</link></item></channel></rss>`;
 
-		expect(() => parseFeed(xml)).toThrow(FeedParseError);
+		expect(parseFeed(xml).title).toBe("作品&ext;");
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
