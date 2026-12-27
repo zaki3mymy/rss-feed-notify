@@ -19,12 +19,14 @@ repos:
   - repo: local
     hooks:
       # Biome は package.json の devDependencies で入れる。pre-commit の node の環境で入れ直すと、
-      # バージョンを2か所で管理することになるので、npx で node_modules のものを使う
+      # バージョンを2か所で管理することになるので、npx で node_modules のものを使う。
+      # 対象のファイルの種類はここで絞らず、biome.json で決める（npm run lint と結果をそろえるため）。
+      # Biome が扱わない種類は、files.ignoreUnknown で無視される
       - id: biome
         name: Biome (lint and format)
         entry: npx --no-install biome check --write --no-errors-on-unmatched
         language: system
-        types_or: [javascript, ts, json]
+        types: [file]
 
       - id: actionlint
         name: Lint GitHub Actions workflows
