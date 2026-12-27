@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<rss version="2.0" xmlns:giga="https://gigaviewer.com">
+    <channel>
+        <title>となりのサンプル（作品A）</title>
+        <pubDate>Fri, 13 Nov 2026 03:00:00 +0000</pubDate>
+        <link>https://giga.example.com/episode/1000</link>
+        <description>作品Aのあらすじ。
+2行目のあらすじ。</description>
+        <docs>http://blogs.law.harvard.edu/tech/rss</docs>
+        <item>
+            <title>[第2話] 作品A</title>
+            <link>https://giga.example.com/episode/1002</link>
+            <guid isPermalink="false">giga_sample:episode:1002</guid>
+            <pubDate>Fri, 13 Nov 2026 03:00:00 +0000</pubDate>                <giga:freeTermStartDate>Fri, 13 Nov 2026 03:00:00 +0000</giga:freeTermStartDate>            <description>作品A</description>
+            <enclosure url="https://giga.example.com/thumbnail/1002?1794384814" length="0" type="image/jpeg" />
+            <author>作者A</author>
+        </item>
+        <item>
+            <title>[第1話] 作品A</title>
+            <link>https://giga.example.com/episode/1001</link>
+            <guid isPermalink="false">giga_sample:episode:1001</guid>
+            <pubDate>Fri, 25 Sep 2026 03:00:00 +0000</pubDate>                <giga:freeTermStartDate>Fri, 25 Sep 2026 03:00:00 +0000</giga:freeTermStartDate>            <description>作品A</description>
+            <enclosure url="https://giga.example.com/thumbnail/1001?1790226338" length="0" type="image/jpeg" />
+            <author>作者A</author>
+        </item>
+</channel>
+</rss>

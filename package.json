@@ -4,9 +4,17 @@
 	"type": "module",
 	"scripts": {
 		"lint": "biome check --no-errors-on-unmatched",
-		"fmt": "biome check --write --no-errors-on-unmatched"
+		"fmt": "biome check --write --no-errors-on-unmatched",
+		"typecheck": "tsc",
+		"test": "vitest run"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.11"
+		"@biomejs/biome": "2.6.11",
+		"@types/node": "24.19.5",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	},
+	"dependencies": {
+		"fast-xml-parser": "5.12.1"
 	}
 }

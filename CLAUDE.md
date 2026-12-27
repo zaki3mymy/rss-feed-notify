@@ -22,6 +22,8 @@
 | `npm ci` | 依存を入れる |
 | `npm run lint` | Biome で lint とフォーマットを検査する |
 | `npm run fmt` | Biome で直せるものを直す |
+| `npm run typecheck` | TypeScript の型を検査する |
+| `npm test` | テストを動かす（外部にはアクセスしない） |
 | `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |
 
 コミットするときは、devShell の中で `git commit` する。devShell の外では、pre-commit のフックが使うツールが見つからずに失敗する。

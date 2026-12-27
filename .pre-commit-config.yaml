@@ -28,6 +28,21 @@ repos:
         language: system
         types: [file]
 
+      # 型とテストは、変えたファイルだけでは結果が決まらないので、ファイル名を渡さずに全体を検査する
+      - id: typecheck
+        name: Type check
+        entry: npm run --silent typecheck
+        language: system
+        types_or: [ts, json]
+        pass_filenames: false
+
+      - id: test
+        name: Test
+        entry: npm run --silent test
+        language: system
+        types_or: [ts, json, xml]
+        pass_filenames: false
+
       - id: actionlint
         name: Lint GitHub Actions workflows
         entry: actionlint
