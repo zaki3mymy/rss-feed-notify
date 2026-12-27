@@ -23,7 +23,8 @@
 | `npm run lint` | Biome で lint とフォーマットを検査する |
 | `npm run fmt` | Biome で直せるものを直す |
 | `npm run typecheck` | TypeScript の型を検査する |
-| `npm test` | テストを動かす（外部にはアクセスしない） |
+| `npm test` | テストを動かす。Worker のビルド成果物を Miniflare で動かす E2E も含む（外部にはアクセスしない） |
+| `npm run build` | Worker を `dist/worker.js` にビルドする |
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
 | `npm run mock-feeds` | テスト用のフィードを返すモックを localhost で動かす（ポートは `-- --port <番号>` で変える）。外部にアクセスせずに `npm run feed` を試せる |
 | `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |

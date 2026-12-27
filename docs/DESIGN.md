@@ -16,7 +16,7 @@ flowchart LR
 | 部品 | 役割 |
 |---|---|
 | Worker（Cloudflare Workers） | Cron で毎時起動し、フィードを取得して新着を通知する |
-| D1 | 購読リスト（`subscriptions`）と、通知済みの記事（`seen_episodes`）を持つ |
+| D1 | 購読リスト（`subscriptions`）と、通知済みの記事（`seen_entries`）を持つ |
 | CLI（`npm run sub`） | オーナーが購読を追加・一覧・削除・一時停止する。テーブルの作成と変更（マイグレーション）も行う |
 | なんでもお知らせくん | 別のリポジトリのサービス。受け取ったメッセージを LINE に送る |
 

@@ -8,11 +8,14 @@
 		"typecheck": "tsc",
 		"test": "vitest run",
 		"feed": "node scripts/feed.ts",
-		"mock-feeds": "node scripts/mock-feeds.ts"
+		"mock-feeds": "node scripts/mock-feeds.ts",
+		"build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --target=es2024 --outfile=dist/worker.js"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
 		"@types/node": "24.19.5",
+		"esbuild": "0.28.2",
+		"miniflare": "5.20261208.1",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}
