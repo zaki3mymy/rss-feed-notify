@@ -40,7 +40,7 @@ repos:
         name: Test
         entry: npm run --silent test
         language: system
-        types_or: [ts, json, xml]
+        types_or: [ts, json, xml, sql]
         pass_filenames: false
 
       - id: actionlint
