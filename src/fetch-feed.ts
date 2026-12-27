@@ -81,7 +81,7 @@ function assertUtf8(contentType: string, body: string): void {
 	// RFC 7303 のとおり、Content-Type の charset を XML の宣言より優先する
 	const encoding =
 		contentType.match(/charset\s*=\s*"?([^";\s]+)/i)?.[1] ??
-		body.match(/^﻿?\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)["']/i)?.[1];
+		body.match(/^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)["']/i)?.[1];
 	if (
 		encoding !== undefined &&
 		!UTF8_COMPATIBLE_ENCODINGS.has(encoding.toLowerCase())
@@ -92,7 +92,9 @@ function assertUtf8(contentType: string, body: string): void {
 	}
 }
 
-// Atom では、記事のリンクがフィードからの相対の URL のことがある
+// Atom では、記事のリンクがフィードからの相対の URL のことがある。
+// Atom の xml:base（相対の URL の基準を要素ごとに変える属性）は見ない。対象のサイトはどれも RSS で、
+// xml:base を使うフィードはまれなので、要素ごとに基準を重ねて解決する処理を持たない
 function absoluteUrl(entryUrl: string, feedUrl: string): string {
 	return URL.canParse(entryUrl, feedUrl)
 		? new URL(entryUrl, feedUrl).href

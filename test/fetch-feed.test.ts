@@ -53,7 +53,7 @@ test("リダイレクトはたどらず、移転先を含む FeedFetchError に�
 	const result = fetchFeed(`${server.url}/redirect`);
 
 	await expect(result).rejects.toThrow(FeedFetchError);
-	await expect(result).rejects.toThrow("/feeds/gigaviewer.xml");
+	await expect(result).rejects.toThrow(`${server.url}/feeds/gigaviewer.xml`);
 	expect(mock.requests.map((r) => new URL(r.url).pathname)).toEqual([
 		"/redirect",
 	]);
