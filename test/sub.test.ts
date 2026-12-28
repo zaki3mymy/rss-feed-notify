@@ -118,6 +118,17 @@ describe("add", () => {
 		]);
 	});
 
+	test("フィードの作品名が空なら、作品名を保存せず、そのことを表示する（Worker と同じく空の作品名は保存しない）", async () => {
+		const url = `${feeds.url}/feeds/no-title.xml`;
+
+		const result = await sub(["add", url, "--env", "dev"]);
+
+		expect(result.stdout).toBe(
+			`購読しました: [1] （作品名はまだありません）\n    ${url}\n`,
+		);
+		expect(subscriptions()[0]?.title).toBeNull();
+	});
+
 	test("リダイレクトをたどり、最終の URL を保存する", async () => {
 		const result = await sub(["add", `${feeds.url}/redirect`, "--env", "dev"]);
 
@@ -288,6 +299,35 @@ describe("環境の選び方と使い方", () => {
 			"D1 のデータベース rss-feed-notify が見つかりません",
 		);
 		expect(result.stdout).not.toContain("dev の購読");
+	});
+
+	test("環境変数の D1_DATABASE_ID は使わず、--env の名前で D1 を探す（別の環境の ID が残っていても、取り違えないため）", async () => {
+		insert("https://a.example.com/feed", { title: "dev の購読" });
+
+		const result = await sub(["list", "--env", "dev"], {
+			CLOUDFLARE_API_TOKEN: API_TOKEN,
+			CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+			CLOUDFLARE_API_BASE_URL: d1.url,
+			D1_DATABASE_ID: "another-environment",
+		});
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain("dev の購読");
+	});
+
+	test("余分な引数があれば、何もせずに使い方を表示して終わる（一部だけを処理したことに気づけないため）", async () => {
+		const add = await sub([
+			"add",
+			`${feeds.url}/feeds/gigaviewer.xml`,
+			`${feeds.url}/feeds/nicomanga.xml`,
+			"--env",
+			"dev",
+		]);
+		const list = await sub(["list", "extra", "--env", "dev"]);
+
+		expect(add.code).toBe(2);
+		expect(list.code).toBe(2);
+		expect(subscriptions()).toEqual([]);
 	});
 
 	test("知らないサブコマンドや、ID が数でないときは、使い方を表示して終わる", async () => {

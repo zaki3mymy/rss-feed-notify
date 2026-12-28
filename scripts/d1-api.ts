@@ -47,8 +47,10 @@ export function parseEnvironment(value: string | undefined): Environment {
 	throw new UsageError("--env に dev か prod を指定してください");
 }
 
-// 接続先を、環境変数か、SSM と D1 の名前から決める。環境変数を優先するのは、テストと CD で値を渡すため。
-// 値はファイルに保存せず、実行のたびに読む（docs/SECURITY.md）
+// 接続先を、SSM と D1 の名前から決める。値はファイルに保存せず、実行のたびに読む（docs/SECURITY.md）。
+// トークンとアカウント ID は、環境変数があればそちらを使う（テストで値を渡すため）。dev と prod で同じ値なので、取り違えは起きない。
+// D1 の ID は環境ごとに違うので、環境変数では受けず、必ず --env の名前で探す。別の環境の ID がシェルに残っていても、
+// --env と違う環境を操作しないようにするため
 export async function resolveConnection(
 	environment: Environment,
 	env: NodeJS.ProcessEnv,
@@ -59,14 +61,12 @@ export async function resolveConnection(
 		env.CLOUDFLARE_ACCOUNT_ID || (await ssmParameter(SSM_PARAMETERS.accountId));
 	// テストでモックに向けるため
 	const baseUrl = env.CLOUDFLARE_API_BASE_URL || DEFAULT_BASE_URL;
-	const databaseId =
-		env.D1_DATABASE_ID ||
-		(await findDatabaseId(
-			apiToken,
-			accountId,
-			baseUrl,
-			DATABASE_NAMES[environment],
-		));
+	const databaseId = await findDatabaseId(
+		apiToken,
+		accountId,
+		baseUrl,
+		DATABASE_NAMES[environment],
+	);
 	return { apiToken, accountId, databaseId, baseUrl };
 }
 

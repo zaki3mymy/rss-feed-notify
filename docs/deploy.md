@@ -63,7 +63,7 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 
 - Cloudflare の API トークンとアカウント ID：SSM（「前提」の表）から、手元の `aws` コマンドで読む
 - D1 の ID：D1 の名前（dev は `dev-rss-feed-notify`、prod は `rss-feed-notify`）で探す
-- 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`D1_DATABASE_ID`）があれば、そちらを使う
+- 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
 ## 動いたかを確かめる
 

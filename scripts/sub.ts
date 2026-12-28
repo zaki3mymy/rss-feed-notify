@@ -31,6 +31,8 @@ const USAGE = `使い方:
 
 const INDENT = "    ";
 
+const NO_TITLE = "（作品名はまだありません）";
+
 process.exitCode = await main(process.argv.slice(2));
 
 async function main(args: string[]): Promise<number> {
@@ -40,9 +42,13 @@ async function main(args: string[]): Promise<number> {
 			options: { env: { type: "string" } },
 			allowPositionals: true,
 		});
-		const [command, argument] = positionals;
+		const [command, argument, ...rest] = positionals;
 		// 接続先を決める前に引数を確かめる（SSM を読んでから引数の誤りに気づかないように）
 		const run = commandFor(command, argument);
+		// 余分な引数を捨てると、一部だけを処理したことに気づけない（add に URL を2つ渡したときなど）
+		if (rest.length > 0 || (command === "list" && argument !== undefined)) {
+			throw new UsageError("引数が多すぎます");
+		}
 		const environment = parseEnvironment(values.env);
 		process.stdout.write(
 			await run(await resolveConnection(environment, process.env)),
@@ -96,7 +102,8 @@ async function add(connection: D1Connection, url: string): Promise<string> {
 	const { feed, url: finalUrl } = await fetchFeedFollowingRedirects(url);
 	// 同じ URL の購読は、テーブルの UNIQUE で足されない。足されなかったときは、既存の購読を伝える
 	const [inserted] = await query(connection, {
-		sql: `INSERT INTO subscriptions (feed_url, title) VALUES (?, ?)
+		// 作品名が空なら保存しない（Worker の recordChecked と同じ扱い）
+		sql: `INSERT INTO subscriptions (feed_url, title) VALUES (?, NULLIF(?, ''))
 			ON CONFLICT (feed_url) DO NOTHING
 			RETURNING id`,
 		params: [finalUrl, feed.title],
@@ -111,7 +118,7 @@ async function add(connection: D1Connection, url: string): Promise<string> {
 		);
 	}
 	const lines = [
-		`購読しました: [${inserted.id}] ${feed.title}`,
+		`購読しました: [${inserted.id}] ${feed.title || NO_TITLE}`,
 		`${INDENT}${finalUrl}`,
 	];
 	if (finalUrl !== url) {
@@ -166,7 +173,7 @@ function parseId(value: string | undefined): number {
 }
 
 function formatRow(row: Row): string {
-	const title = row.title ?? "（作品名はまだありません）";
+	const title = row.title ?? NO_TITLE;
 	const lines = [
 		`[${row.id}] ${title}${row.paused ? "（一時停止中）" : ""}`,
 		`${INDENT}${row.feed_url}`,

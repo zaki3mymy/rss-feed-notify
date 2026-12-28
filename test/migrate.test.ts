@@ -8,7 +8,6 @@ import {
 	ACCOUNT_ID,
 	API_TOKEN,
 	createMockD1Api,
-	DATABASE_ID,
 	type MockD1Api,
 } from "./support/mock-d1-api.ts";
 import { type Server, serve } from "./support/serve.ts";
@@ -55,7 +54,6 @@ function connection(): Record<string, string> {
 	return {
 		CLOUDFLARE_API_TOKEN: API_TOKEN,
 		CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
-		D1_DATABASE_ID: DATABASE_ID,
 		CLOUDFLARE_API_BASE_URL: server.url,
 	};
 }
@@ -227,11 +225,13 @@ test("--env がなければ、使い方を表示して終わる", async () => {
 	expect(tables()).toEqual([]);
 });
 
-test("D1_DATABASE_ID がなければ、環境の名前の D1 を探して適用する", async () => {
+test("D1 は --env の名前で探し、環境変数の D1_DATABASE_ID は使わない（別の環境を操作しないため）", async () => {
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
-	const { D1_DATABASE_ID: _, ...env } = connection();
 
-	const result = await migrate(["--env", "dev", dir], env);
+	const result = await migrate(["--env", "dev", dir], {
+		...connection(),
+		D1_DATABASE_ID: "another-environment",
+	});
 
 	expect(result.code).toBe(0);
 	expect(tables()).toEqual(["a"]);
