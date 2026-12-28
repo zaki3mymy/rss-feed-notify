@@ -215,6 +215,8 @@ jobs:
           HAS_CHANGES: ${{ steps.plan.outputs.has_changes }}
           AWS_ACCOUNT_ID: ${{ steps.terraform.outputs.aws-account-id }}
           CLOUDFLARE_ACCOUNT_ID: ${{ steps.terraform.outputs.cloudflare-account-id }}
+          # ロックや権限のエラーには、state のバケット名が入る
+          STATE_BUCKET: ${{ secrets.TERRAFORM_STATE_BUCKET }}
         with:
           script: |
             const fs = require('fs')
@@ -222,8 +224,9 @@ jobs:
               ? fs.readFileSync(process.env.PLAN_FILE, 'utf8')
               : '(plan の出力がありません)'
 
-            // add-mask はコメントには効かないので、アカウント ID を *** に置き換える
-            for (const v of [process.env.AWS_ACCOUNT_ID, process.env.CLOUDFLARE_ACCOUNT_ID].filter((v) => v)) {
+            // add-mask はコメントには効かないので、アカウント ID と state のバケット名を *** に置き換える
+            const secrets = [process.env.AWS_ACCOUNT_ID, process.env.CLOUDFLARE_ACCOUNT_ID, process.env.STATE_BUCKET]
+            for (const v of secrets.filter((v) => v)) {
               plan = plan.split(v).join('***')
             }
 

@@ -36,7 +36,7 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
-    secrets: inherit
+    # Secrets は渡さない。ci.yml で Secrets を読む terraform-plan は PR のときだけ動き、CD から呼ばれたときは動かない
     # 再利用ワークフローのジョブは、呼び出し元が許可した以上の権限を要求できない。
     # ci.yml の terraform-plan ジョブが pull-requests: write を要求するため、ここで許可する
     # （CD では terraform-plan は動かないが、権限のチェックは起動時に行われる）
