@@ -1,0 +1,98 @@
+name: Prepare Terraform
+description: >-
+  Worker をビルドし、AWS の認証と Terraform の init をして、指定した環境の plan・apply ができる状態にする。
+  CI の terraform-plan と CD の deploy で、plan したものと同じものを apply するため、手順をここにまとめる。
+  先に actions/checkout が要る
+
+inputs:
+  environment:
+    description: 環境（dev か prod）。tf/envs/<環境> を init する
+    required: true
+  aws-role-arn:
+    description: AWS のロールの ARN（composite action からは secrets を読めないので、呼ぶ側が渡す）
+    required: true
+  state-bucket:
+    description: Terraform の state のバケットの名前
+    required: true
+
+outputs:
+  aws-account-id:
+    description: AWS のアカウント ID（ログではマスクされる）
+    value: ${{ steps.aws.outputs.aws-account-id }}
+  cloudflare-account-id:
+    description: Cloudflare のアカウント ID（ログではマスクされる）
+    value: ${{ steps.cloudflare.outputs.account_id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Nix
+      uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+    # CI の Pre-commit checks のジョブが保存したキャッシュを使う（読むだけ）
+    - name: Restore Nix store cache
+      uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      with:
+        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+        save: false
+
+    # 保存したときと同じパスを並べないと、キーが同じでも復元されない
+    - name: Restore npm and pre-commit cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.npm
+          ~/.cache/pre-commit
+        key: tools-${{ runner.os }}-${{ hashFiles('package-lock.json', '.pre-commit-config.yaml', 'flake.lock') }}
+        restore-keys: tools-${{ runner.os }}-
+
+    # Terraform が上げる dist/worker.js を作る
+    - name: Build the Worker
+      shell: bash
+      run: nix develop -c bash -c 'npm ci && npm run build'
+
+    - name: Configure AWS credentials
+      id: aws
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        role-to-assume: ${{ inputs.aws-role-arn }}
+        aws-region: ap-northeast-1
+        mask-aws-account-id: true
+
+    # Cloudflare のアカウント ID は、リポジトリとログに出さない（docs/SECURITY.md）。
+    # Terraform では sensitive だが、API のエラーメッセージなどに入ることがあるので、ログでもマスクする
+    - name: Mask the Cloudflare account ID
+      id: cloudflare
+      shell: bash
+      run: |
+        account_id=$(aws ssm get-parameter --name /app/rss-feed-notify/cloudflare-account-id \
+          --with-decryption --query Parameter.Value --output text)
+        echo "::add-mask::$account_id"
+        echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: "~1.17.0"
+        # output の値をそのままシェルの変数に入れるため、ラッパーを無効にする
+        terraform_wrapper: false
+
+    # CI の Pre-commit checks のジョブが保存したプロバイダーのキャッシュを使う（読むだけ）
+    - name: Prepare Terraform provider cache
+      shell: bash
+      run: |
+        mkdir -p "$HOME/.terraform.d/plugin-cache"
+        echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+
+    - name: Restore Terraform provider cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.terraform.d/plugin-cache
+        key: terraform-providers-${{ runner.os }}-${{ hashFiles('tf/envs/*/.terraform.lock.hcl') }}
+
+    - name: Terraform Init
+      shell: bash
+      env:
+        STATE_BUCKET: ${{ inputs.state-bucket }}
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: terraform -chdir="tf/envs/$ENVIRONMENT" init -backend-config="bucket=$STATE_BUCKET"

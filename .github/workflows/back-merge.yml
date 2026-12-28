@@ -1,0 +1,29 @@
+name: Back-merge main into develop
+
+# main を develop に取り込む（main → develop の PR を作り、マージコミットでマージする）。
+#
+# - prod へのデプロイの後に、CD から呼ぶ（workflow_call）。CD が失敗したときなどは、手でも動かせる（workflow_dispatch）
+# - PR の作成とマージは、取り込み専用の GitHub App のトークンで行う（BACK_MERGE_APP_CLIENT_ID / BACK_MERGE_APP_PRIVATE_KEY）。
+#   この App は develop の ruleset の対象外（bypass_mode = "exempt"）なので、
+#   スカッシュだけに制限している develop にも、マージコミットでマージできる
+on:
+  workflow_call:
+    # CD から、使う Secrets だけを名前で渡す（secrets: inherit ですべてを渡さないため）
+    secrets:
+      BACK_MERGE_APP_CLIENT_ID:
+        required: true
+      BACK_MERGE_APP_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  back-merge:
+    permissions:
+      contents: read
+    uses: zaki3mymy/actions/.github/workflows/back-merge.yml@main
+    secrets:
+      BACK_MERGE_APP_CLIENT_ID: ${{ secrets.BACK_MERGE_APP_CLIENT_ID }}
+      BACK_MERGE_APP_PRIVATE_KEY: ${{ secrets.BACK_MERGE_APP_PRIVATE_KEY }}
