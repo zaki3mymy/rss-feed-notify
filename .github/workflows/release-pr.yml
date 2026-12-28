@@ -4,10 +4,9 @@ run-name: "Create release PR"
 # develop → main のリリース PR を作る（すでに開いていれば、タイトルと本文を最新にする）。
 # 「リリースする」と決めたときに手で実行する（workflow_dispatch）。
 #
-# - 次のバージョンは next-tag.yml で決める（タグは打たない。タグは main へのマージの後に打つ。
-#   CD ができるまでは手で打ち、CD ができたら main のデプロイの後に CD が打つ）
+# - 次のバージョンは next-tag.yml で決める（タグは打たない。タグは、main へのマージで CD が prod にデプロイした後に打つ）
 # - 本文は .github/release.yml の見出しで振り分けたリリースノート
-# - マージは人が行う（マージコミットで。CD ができたら、main へのマージが本番のデプロイになる）
+# - マージは人が行う（マージコミットで。main へのマージが prod へのデプロイになる）
 on:
   workflow_dispatch:
 

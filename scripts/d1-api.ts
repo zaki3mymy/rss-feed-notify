@@ -27,7 +27,7 @@ type QueryResult = { results?: Record<string, unknown>[] }[];
 // tf/envs/<環境> の Worker と D1 の名前
 const DATABASE_NAMES: Record<Environment, string> = {
 	dev: "dev-rss-feed-notify",
-	prod: "rss-feed-notify",
+	prod: "prod-rss-feed-notify",
 };
 
 // トークンとアカウント ID を置いている SSM のパラメータ（リポジトリの外で作っている）
@@ -111,8 +111,8 @@ async function findDatabaseId(
 		url.href,
 		{ method: "GET" },
 	);
-	// 名前での絞り込みは、名前の一部が同じものも返しうる。rss-feed-notify（prod）で探したときに
-	// dev-rss-feed-notify を選ばないよう、完全に一致するものだけを使う
+	// 名前での絞り込みは、名前の一部が同じものも返しうる（dev-rss-feed-notify で探すと dev-rss-feed-notify-backup も返るなど）。
+	// 別の D1 を操作しないよう、完全に一致するものだけを使う
 	const found = databases.find((d) => d.name === name);
 	if (found === undefined) {
 		throw new Error(`D1 のデータベース ${name} が見つかりません`);

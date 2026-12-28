@@ -13,7 +13,7 @@ type Query = { sql: string; params?: string[] };
 
 export const ACCOUNT_ID = "test-account";
 export const DATABASE_ID = "test-database";
-// dev の D1 の名前。prod の D1（rss-feed-notify）は作らない
+// dev の D1 の名前。prod の D1（prod-rss-feed-notify）は作らない
 export const DATABASE_NAME = "dev-rss-feed-notify";
 export const API_TOKEN = "test-token";
 
@@ -79,13 +79,16 @@ export function createMockD1Api(): MockD1Api {
 	};
 }
 
-// 名前での絞り込みは、部分一致として返す。CLI が完全に一致するものだけを選ぶことを確かめるため
-// （rss-feed-notify で探したときに、dev-rss-feed-notify を選ばないように）
+// 名前での絞り込みは、部分一致として返す。名前の一部が同じ別の D1 を先に返し、
+// CLI が完全に一致するものだけを選ぶことを確かめる（選び間違えると、どのテストも別の D1 を操作して失敗する）
 function listDatabases(request: Request, name: string): Response {
 	if (request.headers.get("authorization") !== `Bearer ${API_TOKEN}`) {
 		return failure(401, 10000, "Authentication error");
 	}
-	const databases = [{ uuid: DATABASE_ID, name: DATABASE_NAME }];
+	const databases = [
+		{ uuid: "another-database", name: `${DATABASE_NAME}-backup` },
+		{ uuid: DATABASE_ID, name: DATABASE_NAME },
+	];
 	return Response.json({
 		result: databases.filter((d) => d.name.includes(name)),
 		success: true,

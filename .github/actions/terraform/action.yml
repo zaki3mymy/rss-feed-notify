@@ -1,10 +1,13 @@
-name: Prepare Terraform for dev
+name: Prepare Terraform
 description: >-
-  Worker をビルドし、AWS の認証と Terraform の init をして、dev の plan・apply ができる状態にする。
+  Worker をビルドし、AWS の認証と Terraform の init をして、指定した環境の plan・apply ができる状態にする。
   CI の terraform-plan と CD の deploy で、plan したものと同じものを apply するため、手順をここにまとめる。
   先に actions/checkout が要る
 
 inputs:
+  environment:
+    description: 環境（dev か prod）。tf/envs/<環境> を init する
+    required: true
   aws-role-arn:
     description: AWS のロールの ARN（composite action からは secrets を読めないので、呼ぶ側が渡す）
     required: true
@@ -91,4 +94,5 @@ runs:
       shell: bash
       env:
         STATE_BUCKET: ${{ inputs.state-bucket }}
-      run: terraform -chdir=tf/envs/dev init -backend-config="bucket=$STATE_BUCKET"
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: terraform -chdir="tf/envs/$ENVIRONMENT" init -backend-config="bucket=$STATE_BUCKET"
