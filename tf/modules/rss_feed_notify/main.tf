@@ -1,6 +1,11 @@
 resource "cloudflare_d1_database" "this" {
   account_id = var.account_id
   name       = var.name
+  # 書かないと、プロバイダーが毎回変わったものとして扱い、apply の後も plan に差分が残り続ける。
+  # 読み取りのレプリカは使わない（読むのは Cron で動く Worker と CLI だけで、遅延は問題にならない）
+  read_replication = {
+    mode = "disabled"
+  }
 }
 
 resource "cloudflare_workers_script" "this" {
