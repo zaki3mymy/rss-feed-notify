@@ -19,10 +19,7 @@ Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だ�
 
 ```sh
 npm run build
-terraform -chdir=tf/envs/dev init \
-  -backend-config="bucket=<BUCKET_NAME>" \
-  -backend-config="key=rss-feed-notify/dev/terraform.tfstate" \
-  -backend-config="region=ap-northeast-1"
+terraform -chdir=tf/envs/dev init -backend-config="bucket=<BUCKET_NAME>"
 terraform -chdir=tf/envs/dev plan
 terraform -chdir=tf/envs/dev apply
 ```

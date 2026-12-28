@@ -27,6 +27,7 @@
 | `npm run build` | Worker を `dist/worker.js` にビルドする |
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
 | `npm run mock-feeds` | テスト用のフィードを返すモックを localhost で動かす（ポートは `-- --port <番号>` で変える）。外部にアクセスせずに `npm run feed` を試せる |
+| `terraform -chdir=tf/envs/dev init -backend=false` | `.tf` をコミットする前や、`pre-commit run --all-files` の前に1回だけ動かす。pre-commit の `terraform validate` が使うプロバイダーとモジュールを取得する。AWS の認証は要らない |
 | `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |
 
 デプロイのしかたは [docs/deploy.md](docs/deploy.md) に書く。
