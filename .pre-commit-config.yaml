@@ -43,10 +43,33 @@ repos:
         types_or: [ts, json, xml, sql]
         pass_filenames: false
 
+      # terraform は devShell に入れていないので、別に入れたものを使う（CI では setup-terraform で入れる）
+      - id: terraform-fmt
+        name: Terraform format
+        entry: terraform fmt -check -recursive tf/
+        language: system
+        files: \.tf$
+        pass_filenames: false
+
+      - id: terraform-validate
+        name: Terraform validate
+        entry: terraform -chdir=tf/envs/dev validate
+        language: system
+        files: \.tf$
+        pass_filenames: false
+
       - id: actionlint
         name: Lint GitHub Actions workflows
         entry: actionlint
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
+
+  # Terraform のブロックを決まったファイルに書いているかを、conftest で検査する。conftest は flake.nix で入れる。
+  # actions にはタグがないので、main のコミットの SHA で固定する
+  # （pre-commit autoupdate --bleeding-edge --freeze --repo https://github.com/zaki3mymy/actions で上げる）
+  - repo: https://github.com/zaki3mymy/actions
+    rev: 3eca845bd52887c29e2c2d3d738619b0274b8c52
+    hooks:
+      - id: terraform-file-layout
 
 default_install_hook_types: [pre-commit]

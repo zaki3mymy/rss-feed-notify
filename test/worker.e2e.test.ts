@@ -37,6 +37,10 @@ type SubscriptionRow = {
 const FEEDS = "https://feeds.test";
 const NOTIFY_ENDPOINT = "https://notify.test/notify";
 const API_KEY = "test-api-key";
+// 本番の Worker（tf/）と同じ互換日付で動かす
+const COMPATIBILITY_DATE: string = JSON.parse(
+	readFileSync("worker.json", "utf8"),
+).compatibilityDate;
 
 // Miniflare の起動には数秒かかり、テストごとに起動するとコミットのたびの検査が遅くなるので、
 // dry run の設定ごとに1つだけ起動し、テストの前に D1 とモックを空にして使い回す
@@ -68,7 +72,7 @@ async function launch(dryRun: boolean): Promise<Instance> {
 			{
 				config: {
 					name: "rss-feed-notify",
-					compatibilityDate: "2026-12-01",
+					compatibilityDate: COMPATIBILITY_DATE,
 					manifest: {
 						mainModule: "worker.js",
 						modules: {

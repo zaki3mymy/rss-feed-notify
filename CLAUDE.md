@@ -15,7 +15,7 @@
 
 ## 開発のコマンド
 
-開発に使うツール（Node.js、pre-commit、gitleaks、actionlint）は `flake.nix` の devShell で入れる。direnv が使えれば、ディレクトリに入ると devShell に入る。使えなければ `nix develop` で入る。terraform は devShell に入れていないので、別に入れる。
+開発に使うツール（Node.js、pre-commit、gitleaks、actionlint、conftest）は `flake.nix` の devShell で入れる。direnv が使えれば、ディレクトリに入ると devShell に入る。使えなければ `nix develop` で入る。terraform は devShell に入れていないので、別に入れる。
 
 | コマンド | 内容 |
 |---|---|
@@ -28,5 +28,7 @@
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
 | `npm run mock-feeds` | テスト用のフィードを返すモックを localhost で動かす（ポートは `-- --port <番号>` で変える）。外部にアクセスせずに `npm run feed` を試せる |
 | `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |
+
+デプロイのしかたは [docs/deploy.md](docs/deploy.md) に書く。
 
 コミットするときは、devShell の中で `git commit` する。devShell の外では、pre-commit のフックが使うツールが見つからずに失敗する。
