@@ -1,17 +1,34 @@
 # デプロイ
 
-Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だけです。
+Worker、D1、Queue、Cron は Terraform（`tf/envs/dev`・`tf/envs/prod`）で管理します。ふだんは CD がデプロイします。
 
 | きっかけ | 動くこと |
 |---|---|
 | develop への PR | CI が dev の plan を流し、結果を PR にコメントする |
 | develop へのマージ | CD（`.github/workflows/cd.yml`）が dev に apply し、`npm run migrate` でテーブルを作り、変える |
+| main への PR（リリース） | CI が prod の plan を流し、結果を PR にコメントする |
+| main へのマージ | CD が prod に apply し、`npm run migrate` を動かす。その後に、タグを打ち、GitHub リリースを作り、main を develop に取り込む |
 
-CD が使う AWS のロールと state のバケットは、GitHub の Environment（`develop`）の Secrets に置いてあります。Cloudflare のトークンなどは、CD も SSM から読みます。手元からデプロイするときは、次の手順で行います。
+CD が使う AWS のロールと state のバケットは、GitHub の Environment（`develop`・`prod`）の Secrets に置いてあります。Cloudflare のトークンなどは、CD も SSM から読みます。
+
+| 環境 | Worker・D1 の名前 | tfstate のキー |
+|---|---|---|
+| dev | `dev-rss-feed-notify` | `rss-feed-notify/dev/terraform.tfstate` |
+| prod | `prod-rss-feed-notify` | `rss-feed-notify/terraform.tfstate` |
+
+## リリースする
+
+1. Actions の「Create release PR」（`.github/workflows/release-pr.yml`）を手で動かす。develop → main のリリースの PR ができ、本文にリリースノートが入る
+2. PR にコメントされた prod の plan を確かめる
+3. PR をマージする（マージコミットで）。CD が prod にデプロイし、タグとリリースを作り、main を develop に取り込む
+
+CD は、Worker・Terraform・マイグレーションなどに関係するファイルが変わったときだけ動きます（`cd.yml` の `paths`）。リリースに関係するファイルの変更がないと、タグとリリースも作られません。そのときは、Actions から CD を手で動かします（`workflow_dispatch`）。
+
+手元からデプロイするときは、次の手順で行います。
 
 ## 前提
 
-- Terraform を入れる（バージョンは `tf/envs/dev/versions.tf` の `required_version`。devShell には入れていません）
+- Terraform を入れる（バージョンは `tf/envs/<環境>/versions.tf` の `required_version`。devShell には入れていません）
 - AWS の認証：tfstate のバケットと SSM のパラメータがあるアカウント（なんでもお知らせくんと同じ）に入れるようにする
 - 次の値は、リポジトリの外で SSM に置いてあります。Terraform は実行のたびに読みます
 
@@ -19,16 +36,16 @@ CD が使う AWS のロールと state のバケットは、GitHub の Environme
 |---|---|
 | `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
 | `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
-| `/app/rss-feed-notify/dev/notify-endpoint` | なんでもお知らせくん（dev）の通知の API の URL |
-| `/app/rss-feed-notify/dev/notify-api-key` | なんでもお知らせくん（dev）の API キー |
+| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | なんでもお知らせくん（同じ環境）の通知の API の URL |
+| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | なんでもお知らせくん（同じ環境）の API キー |
 
-## dev にデプロイする
+## 手元からデプロイする
 
 ```sh
 npm run build
-terraform -chdir=tf/envs/dev init -backend-config="bucket=<BUCKET_NAME>"
-terraform -chdir=tf/envs/dev plan
-terraform -chdir=tf/envs/dev apply
+terraform -chdir=tf/envs/<dev|prod> init -backend-config="bucket=<BUCKET_NAME>"
+terraform -chdir=tf/envs/<dev|prod> plan
+terraform -chdir=tf/envs/<dev|prod> apply
 ```
 
 Terraform は `dist/worker.js` を上げます。`npm run build` を忘れると、古いビルドが上がるか、ファイルがなくて plan が失敗します。
@@ -40,7 +57,7 @@ dev の Worker は、なんでもお知らせくんの dry run で送るので�
 CD が apply の後に `npm run migrate` を動かし、`migrations/` の SQL のうち、まだ適用していないものを D1 に適用します（[DESIGN.md](DESIGN.md) の「マイグレーション」）。手元から動かすときは、次のようにします。
 
 ```sh
-AWS_PROFILE=<プロファイル> npm run migrate -- --env dev
+AWS_PROFILE=<プロファイル> npm run migrate -- --env <dev|prod>
 ```
 
 ## 購読を管理する
@@ -62,7 +79,7 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 `npm run sub` と `npm run migrate` は、接続先を実行のたびに次の方法で決めます。値をファイルに保存したり、表示したりはしません。
 
 - Cloudflare の API トークンとアカウント ID：SSM（「前提」の表）から、手元の `aws` コマンドで読む
-- D1 の ID：D1 の名前（dev は `dev-rss-feed-notify`、prod は `rss-feed-notify`）で探す
+- D1 の ID：D1 の名前（dev は `dev-rss-feed-notify`、prod は `prod-rss-feed-notify`）で探す
 - 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
 ## 動いたかを確かめる

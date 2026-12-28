@@ -79,8 +79,8 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 
 | 環境 | 通知 | 用途 |
 |---|---|---|
-| prod | 本番の LINE に送る | 普段使う |
-| dev | なんでもお知らせくんの dry run で送り、LINE には届かない | Cloudflare からフィードを取得できるかなど、本番の前の確認。dev と prod は同じ LINE のチャネルを使うので、dev から実際に送ると送信数が減る |
+| prod（`prod-rss-feed-notify`） | 本番の LINE に送る | 普段使う |
+| dev（`dev-rss-feed-notify`） | なんでもお知らせくんの dry run で送り、LINE には届かない | Cloudflare からフィードを取得できるかなど、本番の前の確認。dev と prod は同じ LINE のチャネルを使うので、dev から実際に送ると送信数が減る |
 
 環境ごとに Worker と D1 が分かれるので、購読リストも別々です。
 

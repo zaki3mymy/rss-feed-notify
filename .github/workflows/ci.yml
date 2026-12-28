@@ -134,7 +134,9 @@ jobs:
 
       # validate には、プロバイダーとモジュールの取得が要る。state は使わないので backend は設定しない
       - name: Terraform init (for validate)
-        run: terraform -chdir=tf/envs/dev init -backend=false
+        run: |
+          terraform -chdir=tf/envs/dev init -backend=false
+          terraform -chdir=tf/envs/prod init -backend=false
 
       # pre-commit/action は内部で Node.js 20 向けの actions/cache を使うため、直接実行する。
       # terraform は flake に入れていないので、上の setup-terraform で入れたものを使う。
@@ -168,13 +170,15 @@ jobs:
           path: ~/.terraform.d/plugin-cache
           key: ${{ steps.tf-cache.outputs.cache-primary-key }}
 
-  # PR の向き先の環境の plan を、PR にコメントする。prod の Terraform はまだないので、今は develop への PR だけ
+  # PR の向き先の環境の plan を、PR にコメントする。develop への PR は dev、main への PR（リリース）は prod
   terraform-plan:
     runs-on: ubuntu-latest
     name: Terraform Plan
     needs: [changes, pre-commit]
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop' && needs.changes.outputs.code == 'true'
-    environment: develop
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    environment: ${{ github.base_ref == 'main' && 'prod' || 'develop' }}
+    env:
+      TF_ENV: ${{ github.base_ref == 'main' && 'prod' || 'dev' }}
     permissions:
       id-token: write
       contents: read
@@ -185,8 +189,9 @@ jobs:
 
       - name: Prepare Terraform
         id: terraform
-        uses: ./.github/actions/terraform-dev
+        uses: ./.github/actions/terraform
         with:
+          environment: ${{ env.TF_ENV }}
           aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
           state-bucket: ${{ secrets.TERRAFORM_STATE_BUCKET }}
 
@@ -198,7 +203,7 @@ jobs:
         shell: bash
         run: |
           code=0
-          terraform -chdir=tf/envs/dev plan -no-color -detailed-exitcode -lock-timeout=10m 2>&1 | tee "$RUNNER_TEMP/plan.txt" || code=$?
+          terraform -chdir="tf/envs/$TF_ENV" plan -no-color -detailed-exitcode -lock-timeout=10m 2>&1 | tee "$RUNNER_TEMP/plan.txt" || code=$?
           case "$code" in
             0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
             2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
@@ -242,7 +247,7 @@ jobs:
 
             // 続けて push したときにどのコミットの結果かが分かり、レビューが plan を使えるようにする。
             // context.sha はマージコミットなので使わない
-            let body = `## Terraform Plan (dev)\n\n対象のコミット: ${context.payload.pull_request.head.sha}\n\n`
+            let body = `## Terraform Plan (${process.env.TF_ENV})\n\n対象のコミット: ${context.payload.pull_request.head.sha}\n\n`
             if (process.env.PLAN_OUTCOME !== 'success') {
               body += ':x: **plan に失敗しました。**\n\n'
             }
@@ -253,7 +258,7 @@ jobs:
             }
 
             // このワークフローのコメントだと分かる目印（画面には表示されない）
-            const marker = '<!-- terraform-plan:dev -->'
+            const marker = `<!-- terraform-plan:${process.env.TF_ENV} -->`
             body = `${marker}\n${body}`
 
             // 新しくコメントし、最新の plan をいつも一番下に出す

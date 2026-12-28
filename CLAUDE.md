@@ -11,7 +11,7 @@
 ## ブランチと PR
 
 - develop から作業ブランチを切り、develop に PR を出す（スカッシュでマージ）
-- develop にマージすると、CD が dev にデプロイする（[docs/deploy.md](docs/deploy.md)）。PR には dev の plan がコメントされる
+- develop にマージすると、CD が dev にデプロイする。main にマージする（リリース）と、CD が prod にデプロイし、タグとリリースを作る（[docs/deploy.md](docs/deploy.md)）。PR には、向き先の環境の plan がコメントされる
 - PR のタイトルは Conventional Commits の形にする（`feat: ...`、`fix: ...`）。リリースの流れは nandemo-oshirase の docs/release.md と同じ
 
 ## 開発のコマンド
@@ -30,7 +30,7 @@
 | `npm run sub -- <add\|list\|remove\|pause\|resume> --env <dev\|prod>` | 購読を管理する（[docs/deploy.md](docs/deploy.md) の「購読を管理する」）。AWS の認証（`AWS_PROFILE` など）が要る |
 | `npm run migrate -- --env <dev\|prod>` | `migrations/` の SQL のうち、まだ適用していないものを D1 に適用する。CD が apply の後に動かす |
 | `npm run mock-feeds` | テスト用のフィードを返すモックを localhost で動かす（ポートは `-- --port <番号>` で変える）。外部にアクセスせずに `npm run feed` を試せる |
-| `terraform -chdir=tf/envs/dev init -backend=false` | `.tf` をコミットする前や、`pre-commit run --all-files` の前に1回だけ動かす。pre-commit の `terraform validate` が使うプロバイダーとモジュールを取得する。AWS の認証は要らない |
+| `terraform -chdir=tf/envs/<dev\|prod> init -backend=false` | dev と prod の両方で、`.tf` をコミットする前や、`pre-commit run --all-files` の前に1回だけ動かす。pre-commit の `terraform validate` が使うプロバイダーとモジュールを取得する。AWS の認証は要らない |
 | `pre-commit run --all-files` | コミット時と同じ検査を、すべてのファイルに行う |
 
 デプロイのしかたは [docs/deploy.md](docs/deploy.md) に書く。

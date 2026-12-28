@@ -53,7 +53,7 @@ repos:
 
       - id: terraform-validate
         name: Terraform validate
-        entry: terraform -chdir=tf/envs/dev validate
+        entry: bash -c 'terraform -chdir=tf/envs/dev validate && terraform -chdir=tf/envs/prod validate'
         language: system
         # プロバイダーのバージョンだけを上げたときも、新しいスキーマで検査する
         files: (\.tf|\.terraform\.lock\.hcl)$

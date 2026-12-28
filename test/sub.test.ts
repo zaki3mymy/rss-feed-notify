@@ -289,14 +289,14 @@ describe("環境の選び方と使い方", () => {
 		expect(result.stderr).toContain("--env");
 	});
 
-	test("prod では rss-feed-notify という名前の D1 だけを使い、名前の一部が同じ dev の D1 は使わない", async () => {
+	test("prod では prod-rss-feed-notify の D1 を使い、dev の D1 は使わない", async () => {
 		insert("https://a.example.com/feed", { title: "dev の購読" });
 
 		const result = await sub(["list", "--env", "prod"]);
 
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain(
-			"D1 のデータベース rss-feed-notify が見つかりません",
+			"D1 のデータベース prod-rss-feed-notify が見つかりません",
 		);
 		expect(result.stdout).not.toContain("dev の購読");
 	});
