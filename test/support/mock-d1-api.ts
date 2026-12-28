@@ -13,6 +13,8 @@ type Query = { sql: string; params?: string[] };
 
 export const ACCOUNT_ID = "test-account";
 export const DATABASE_ID = "test-database";
+// dev の D1 の名前。prod の D1（rss-feed-notify）は作らない
+export const DATABASE_NAME = "dev-rss-feed-notify";
 export const API_TOKEN = "test-token";
 
 // D1 の REST API（POST /accounts/{account_id}/d1/database/{database_id}/query）を、ローカルの SQLite でまねる。
@@ -26,6 +28,13 @@ export function createMockD1Api(): MockD1Api {
 	let gatewayError = false;
 
 	async function handle(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+		if (
+			request.method === "GET" &&
+			url.pathname === `/accounts/${ACCOUNT_ID}/d1/database`
+		) {
+			return listDatabases(request, url.searchParams.get("name") ?? "");
+		}
 		if (gatewayError) {
 			gatewayError = false;
 			return new Response("<html><body>502 Bad Gateway</body></html>", {
@@ -68,6 +77,21 @@ export function createMockD1Api(): MockD1Api {
 			gatewayError = true;
 		},
 	};
+}
+
+// 名前での絞り込みは、部分一致として返す。CLI が完全に一致するものだけを選ぶことを確かめるため
+// （rss-feed-notify で探したときに、dev-rss-feed-notify を選ばないように）
+function listDatabases(request: Request, name: string): Response {
+	if (request.headers.get("authorization") !== `Bearer ${API_TOKEN}`) {
+		return failure(401, 10000, "Authentication error");
+	}
+	const databases = [{ uuid: DATABASE_ID, name: DATABASE_NAME }];
+	return Response.json({
+		result: databases.filter((d) => d.name.includes(name)),
+		success: true,
+		errors: [],
+		messages: [],
+	});
 }
 
 function run(db: DatabaseSync, query: Query): unknown[] {

@@ -1,0 +1,179 @@
+// 購読を追加・一覧・削除・一時停止・再開する（npm run sub -- <サブコマンド> --env <dev|prod>）。
+// D1 の REST API を呼ぶ。接続先は --env で決める（scripts/d1-api.ts の resolveConnection）
+
+import { parseArgs } from "node:util";
+import { describeError } from "../src/describe-error.ts";
+import { fetchFeedFollowingRedirects } from "../src/fetch-feed.ts";
+import { isUsageError, UsageError } from "./cli-args.ts";
+import {
+	type D1Connection,
+	parseEnvironment,
+	query,
+	resolveConnection,
+} from "./d1-api.ts";
+import { formatDate } from "./format-date.ts";
+
+type Row = {
+	id: number;
+	feed_url: string;
+	title: string | null;
+	paused: number;
+	last_checked_at: string | null;
+	last_error: string | null;
+};
+
+const USAGE = `使い方:
+  npm run sub -- add <フィードの URL> --env <dev|prod>
+  npm run sub -- list --env <dev|prod>
+  npm run sub -- remove <ID> --env <dev|prod>
+  npm run sub -- pause <ID> --env <dev|prod>
+  npm run sub -- resume <ID> --env <dev|prod>`;
+
+const INDENT = "    ";
+
+process.exitCode = await main(process.argv.slice(2));
+
+async function main(args: string[]): Promise<number> {
+	try {
+		const { values, positionals } = parseArgs({
+			args,
+			options: { env: { type: "string" } },
+			allowPositionals: true,
+		});
+		const [command, argument] = positionals;
+		// 接続先を決める前に引数を確かめる（SSM を読んでから引数の誤りに気づかないように）
+		const run = commandFor(command, argument);
+		const environment = parseEnvironment(values.env);
+		process.stdout.write(
+			await run(await resolveConnection(environment, process.env)),
+		);
+		return 0;
+	} catch (error) {
+		if (isUsageError(error)) {
+			console.error(`${error.message}\n${USAGE}`);
+			return 2;
+		}
+		console.error(describeError(error));
+		return 1;
+	}
+}
+
+function commandFor(
+	command: string | undefined,
+	argument: string | undefined,
+): (connection: D1Connection) => Promise<string> {
+	switch (command) {
+		case "add": {
+			if (argument === undefined) {
+				throw new UsageError("フィードの URL を指定してください");
+			}
+			return (connection) => add(connection, argument);
+		}
+		case "list":
+			return list;
+		case "remove": {
+			const id = parseId(argument);
+			return (connection) => remove(connection, id);
+		}
+		case "pause": {
+			const id = parseId(argument);
+			return (connection) => setPaused(connection, id, true);
+		}
+		case "resume": {
+			const id = parseId(argument);
+			return (connection) => setPaused(connection, id, false);
+		}
+		default:
+			throw new UsageError(
+				command === undefined
+					? "サブコマンドを指定してください"
+					: `知らないサブコマンドです: ${command}`,
+			);
+	}
+}
+
+async function add(connection: D1Connection, url: string): Promise<string> {
+	const { feed, url: finalUrl } = await fetchFeedFollowingRedirects(url);
+	// 同じ URL の購読は、テーブルの UNIQUE で足されない。足されなかったときは、既存の購読を伝える
+	const [inserted] = await query(connection, {
+		sql: `INSERT INTO subscriptions (feed_url, title) VALUES (?, ?)
+			ON CONFLICT (feed_url) DO NOTHING
+			RETURNING id`,
+		params: [finalUrl, feed.title],
+	});
+	if (inserted === undefined) {
+		const [existing] = await query(connection, {
+			sql: "SELECT id, title FROM subscriptions WHERE feed_url = ?",
+			params: [finalUrl],
+		});
+		throw new Error(
+			`すでに購読しています: [${existing?.id}] ${existing?.title ?? ""}\n${INDENT}${finalUrl}`,
+		);
+	}
+	const lines = [
+		`購読しました: [${inserted.id}] ${feed.title}`,
+		`${INDENT}${finalUrl}`,
+	];
+	if (finalUrl !== url) {
+		lines.push(`リダイレクトをたどりました: ${url} → ${finalUrl}`);
+	}
+	return `${lines.join("\n")}\n`;
+}
+
+async function list(connection: D1Connection): Promise<string> {
+	const rows = (await query(connection, {
+		sql: "SELECT id, feed_url, title, paused, last_checked_at, last_error FROM subscriptions ORDER BY id",
+	})) as Row[];
+	if (rows.length === 0) {
+		return "購読はありません\n";
+	}
+	return rows.map(formatRow).join("\n");
+}
+
+async function remove(connection: D1Connection, id: number): Promise<string> {
+	// 見つけた記事と未送信は、ON DELETE CASCADE で一緒に消える
+	const [row] = await query(connection, {
+		sql: "DELETE FROM subscriptions WHERE id = ? RETURNING id, title, feed_url",
+		params: [String(id)],
+	});
+	if (row === undefined) {
+		throw new Error(`ID ${id} の購読はありません`);
+	}
+	return `消しました: [${row.id}] ${row.title ?? ""}\n${INDENT}${row.feed_url}\n`;
+}
+
+async function setPaused(
+	connection: D1Connection,
+	id: number,
+	paused: boolean,
+): Promise<string> {
+	const [row] = await query(connection, {
+		sql: "UPDATE subscriptions SET paused = ? WHERE id = ? RETURNING id, title",
+		params: [paused ? "1" : "0", String(id)],
+	});
+	if (row === undefined) {
+		throw new Error(`ID ${id} の購読はありません`);
+	}
+	const action = paused ? "一時停止しました" : "再開しました";
+	return `${action}: [${row.id}] ${row.title ?? ""}\n`;
+}
+
+function parseId(value: string | undefined): number {
+	if (value === undefined || !/^\d+$/.test(value)) {
+		throw new UsageError("購読の ID（数）を指定してください");
+	}
+	return Number(value);
+}
+
+function formatRow(row: Row): string {
+	const title = row.title ?? "（作品名はまだありません）";
+	const lines = [
+		`[${row.id}] ${title}${row.paused ? "（一時停止中）" : ""}`,
+		`${INDENT}${row.feed_url}`,
+		`${INDENT}最後の確認: ${row.last_checked_at === null ? "まだ確認していません" : formatDate(new Date(row.last_checked_at))}`,
+	];
+	if (row.last_error !== null) {
+		lines.push(`${INDENT}直近のエラー: ${row.last_error}`);
+	}
+	return `${lines.join("\n")}\n`;
+}

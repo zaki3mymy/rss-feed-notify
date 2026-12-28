@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FeedParseError } from "../src/feed.ts";
-import { FeedFetchError, fetchFeed } from "../src/fetch-feed.ts";
+import {
+	FeedFetchError,
+	fetchFeed,
+	fetchFeedFollowingRedirects,
+} from "../src/fetch-feed.ts";
 import { createMockFeeds, type MockFeeds } from "./support/mock-feeds.ts";
 import { type Server, serve } from "./support/serve.ts";
 
@@ -148,4 +152,19 @@ describe("文字コード", () => {
 			await expect(result).rejects.toThrow(header ?? declaration ?? "");
 		},
 	);
+});
+
+test("購読を追加するときは、リダイレクトをたどり、最終の URL とフィードを返す", async () => {
+	const result = await fetchFeedFollowingRedirects(`${server.url}/redirect`);
+
+	expect(result.url).toBe(`${server.url}/feeds/gigaviewer.xml`);
+	expect(result.feed.title).toBe("となりのサンプル（作品A）");
+});
+
+test("リダイレクトがなければ、渡した URL をそのまま返す", async () => {
+	const result = await fetchFeedFollowingRedirects(
+		`${server.url}/feeds/gigaviewer.xml`,
+	);
+
+	expect(result.url).toBe(`${server.url}/feeds/gigaviewer.xml`);
 });

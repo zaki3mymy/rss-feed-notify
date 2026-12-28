@@ -4,21 +4,12 @@
 import { describeError } from "../src/describe-error.ts";
 import type { Feed, FeedEntry } from "../src/feed.ts";
 import { fetchFeed } from "../src/fetch-feed.ts";
+import { formatDate } from "./format-date.ts";
 
 const USAGE = "使い方: npm run feed -- <URL>";
 
 // 「2026-11-13 12:00」と同じ表示の幅（半角 16 文字）にそろえる。全角の 5 文字は半角 10 文字分
 const NO_DATE = `公開日なし${" ".repeat(6)}`;
-
-const DATE_FORMAT = new Intl.DateTimeFormat("en-CA", {
-	timeZone: "Asia/Tokyo",
-	year: "numeric",
-	month: "2-digit",
-	day: "2-digit",
-	hour: "2-digit",
-	minute: "2-digit",
-	hourCycle: "h23",
-});
 
 process.exitCode = await main(process.argv.slice(2));
 
@@ -45,11 +36,4 @@ function format(feed: Feed): string {
 function formatEntry(entry: FeedEntry): string {
 	const date = entry.publishedAt ? formatDate(entry.publishedAt) : NO_DATE;
 	return `${date}  ${entry.title}\n  ${entry.url}\n  ID: ${entry.id}\n`;
-}
-
-function formatDate(date: Date): string {
-	const part = Object.fromEntries(
-		DATE_FORMAT.formatToParts(date).map(({ type, value }) => [type, value]),
-	);
-	return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
 }

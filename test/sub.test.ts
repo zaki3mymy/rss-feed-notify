@@ -1,0 +1,301 @@
+import { execFile } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import {
+	ACCOUNT_ID,
+	API_TOKEN,
+	createMockD1Api,
+	type MockD1Api,
+} from "./support/mock-d1-api.ts";
+import { createMockFeeds } from "./support/mock-feeds.ts";
+import { type Server, serve } from "./support/serve.ts";
+
+type CommandResult = {
+	code: number;
+	stdout: string;
+	stderr: string;
+};
+
+type SubscriptionRow = {
+	id: number;
+	feed_url: string;
+	title: string | null;
+	paused: number;
+	initialized_at: string | null;
+};
+
+let api: MockD1Api;
+let d1: Server;
+let feeds: Server;
+
+beforeEach(async () => {
+	api = createMockD1Api();
+	applyMigrations();
+	d1 = await serve(api.handle);
+	feeds = await serve(createMockFeeds().handle);
+});
+
+afterEach(async () => {
+	await d1.close();
+	await feeds.close();
+});
+
+// D1_DATABASE_ID は渡さず、--env の名前で D1 を探させる。トークンとアカウント ID は、SSM の代わりに環境変数で渡す
+async function sub(
+	args: string[],
+	env: Record<string, string> = {
+		CLOUDFLARE_API_TOKEN: API_TOKEN,
+		CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+		CLOUDFLARE_API_BASE_URL: d1.url,
+	},
+): Promise<CommandResult> {
+	try {
+		const { stdout, stderr } = await promisify(execFile)(
+			process.execPath,
+			["scripts/sub.ts", ...args],
+			{ encoding: "utf8", env: { PATH: process.env.PATH, ...env } },
+		);
+		return { code: 0, stdout, stderr };
+	} catch (error) {
+		const failed = error as { code: number; stdout: string; stderr: string };
+		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
+	}
+}
+
+function applyMigrations(): void {
+	for (const file of readdirSync("migrations").sort()) {
+		api.db.exec(readFileSync(`migrations/${file}`, "utf8"));
+	}
+}
+
+function subscriptions(): SubscriptionRow[] {
+	return api.db
+		.prepare(
+			"SELECT id, feed_url, title, paused, initialized_at FROM subscriptions ORDER BY id",
+		)
+		.all() as SubscriptionRow[];
+}
+
+function insert(
+	feedUrl: string,
+	{
+		title = null as string | null,
+		paused = false,
+		lastCheckedAt = null as string | null,
+		lastError = null as string | null,
+	} = {},
+): number {
+	const row = api.db
+		.prepare(
+			"INSERT INTO subscriptions (feed_url, title, paused, last_checked_at, last_error) VALUES (?, ?, ?, ?, ?) RETURNING id",
+		)
+		.get(feedUrl, title, paused ? 1 : 0, lastCheckedAt, lastError) as {
+		id: number;
+	};
+	return row.id;
+}
+
+describe("add", () => {
+	test("フィードを取得して読めることを確かめ、作品名とともに購読に足す（初めての確認はまだ）", async () => {
+		const url = `${feeds.url}/feeds/gigaviewer.xml`;
+
+		const result = await sub(["add", url, "--env", "dev"]);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: `購読しました: [1] となりのサンプル（作品A）\n    ${url}\n`,
+		});
+		expect(subscriptions()).toEqual([
+			{
+				id: 1,
+				feed_url: url,
+				title: "となりのサンプル（作品A）",
+				paused: 0,
+				initialized_at: null,
+			},
+		]);
+	});
+
+	test("リダイレクトをたどり、最終の URL を保存する", async () => {
+		const result = await sub(["add", `${feeds.url}/redirect`, "--env", "dev"]);
+
+		const final = `${feeds.url}/feeds/gigaviewer.xml`;
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain(
+			`リダイレクトをたどりました: ${feeds.url}/redirect → ${final}`,
+		);
+		expect(subscriptions()[0]?.feed_url).toBe(final);
+	});
+
+	test("同じ URL（リダイレクトの先が同じものも含む）をすでに購読していれば、足さずに失敗する", async () => {
+		const final = `${feeds.url}/feeds/gigaviewer.xml`;
+		const id = insert(final, { title: "作品A" });
+
+		const result = await sub(["add", `${feeds.url}/redirect`, "--env", "dev"]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain(`すでに購読しています: [${id}]`);
+		expect(subscriptions()).toHaveLength(1);
+	});
+
+	test("取得できないか、フィードとして読めなければ、足さずに失敗する", async () => {
+		const missing = await sub([
+			"add",
+			`${feeds.url}/status/404`,
+			"--env",
+			"dev",
+		]);
+		const html = await sub(["add", `${feeds.url}/html`, "--env", "dev"]);
+
+		expect(missing.code).toBe(1);
+		expect(missing.stderr).toContain("404");
+		expect(html.code).toBe(1);
+		expect(subscriptions()).toEqual([]);
+	});
+});
+
+describe("list", () => {
+	test("購読ごとに、ID・作品名・一時停止中か・URL・最後に確認した日時（日本時間）・直近のエラーを表示する", async () => {
+		insert("https://a.example.com/feed", { title: "作品A" });
+		insert("https://b.example.com/feed", {
+			title: "作品B",
+			paused: true,
+			lastCheckedAt: "2026-12-27T00:05:00.000Z",
+			lastError:
+				"取得できません（ステータスコード 503）: https://b.example.com/feed",
+		});
+
+		const result = await sub(["list", "--env", "dev"]);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: [
+				"[1] 作品A",
+				"    https://a.example.com/feed",
+				"    最後の確認: まだ確認していません",
+				"",
+				"[2] 作品B（一時停止中）",
+				"    https://b.example.com/feed",
+				"    最後の確認: 2026-12-27 09:05",
+				"    直近のエラー: 取得できません（ステータスコード 503）: https://b.example.com/feed",
+				"",
+			].join("\n"),
+		});
+	});
+
+	test("作品名がまだなければ、そのことを表示する", async () => {
+		insert("https://a.example.com/feed");
+
+		const result = await sub(["list", "--env", "dev"]);
+
+		expect(result.stdout).toContain("[1] （作品名はまだありません）");
+	});
+
+	test("購読がなければ、そのことを表示する", async () => {
+		const result = await sub(["list", "--env", "dev"]);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: "購読はありません\n",
+		});
+	});
+});
+
+describe("remove", () => {
+	test("購読を消し、その購読の見つけた記事と未送信も消える", async () => {
+		const id = insert("https://a.example.com/feed", { title: "作品A" });
+		api.db
+			.prepare(
+				"INSERT INTO seen_entries (subscription_id, entry_id) VALUES (?, 'e1')",
+			)
+			.run(id);
+		api.db
+			.prepare(
+				"INSERT INTO pending_entries (subscription_id, entry_id, feed_title, title, url) VALUES (?, 'e1', '作品A', '第1話', 'https://a.example.com/1')",
+			)
+			.run(id);
+
+		const result = await sub(["remove", String(id), "--env", "dev"]);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: `消しました: [${id}] 作品A\n    https://a.example.com/feed\n`,
+		});
+		expect(subscriptions()).toEqual([]);
+		expect(api.db.prepare("SELECT * FROM seen_entries").all()).toEqual([]);
+		expect(api.db.prepare("SELECT * FROM pending_entries").all()).toEqual([]);
+	});
+
+	test("ない ID なら、何も消さずに失敗する", async () => {
+		insert("https://a.example.com/feed");
+
+		const result = await sub(["remove", "99", "--env", "dev"]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("ID 99 の購読はありません");
+		expect(subscriptions()).toHaveLength(1);
+	});
+});
+
+describe("pause と resume", () => {
+	test("購読を一時停止し、再開する", async () => {
+		const id = insert("https://a.example.com/feed", { title: "作品A" });
+
+		const paused = await sub(["pause", String(id), "--env", "dev"]);
+		expect(paused.stdout).toBe(`一時停止しました: [${id}] 作品A\n`);
+		expect(subscriptions()[0]?.paused).toBe(1);
+
+		const resumed = await sub(["resume", String(id), "--env", "dev"]);
+		expect(resumed.stdout).toBe(`再開しました: [${id}] 作品A\n`);
+		expect(subscriptions()[0]?.paused).toBe(0);
+	});
+
+	test("ない ID なら、失敗する", async () => {
+		const result = await sub(["pause", "99", "--env", "dev"]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("ID 99 の購読はありません");
+	});
+});
+
+describe("環境の選び方と使い方", () => {
+	test("--env がなければ、何もせずに使い方を表示して終わる（prod を誤って操作しないよう、既定値を置かない）", async () => {
+		const result = await sub(["list"]);
+
+		expect(result.code).toBe(2);
+		expect(result.stderr).toContain("--env");
+	});
+
+	test("--env が dev・prod 以外なら、使い方を表示して終わる", async () => {
+		const result = await sub(["list", "--env", "staging"]);
+
+		expect(result.code).toBe(2);
+		expect(result.stderr).toContain("--env");
+	});
+
+	test("prod では rss-feed-notify という名前の D1 だけを使い、名前の一部が同じ dev の D1 は使わない", async () => {
+		insert("https://a.example.com/feed", { title: "dev の購読" });
+
+		const result = await sub(["list", "--env", "prod"]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain(
+			"D1 のデータベース rss-feed-notify が見つかりません",
+		);
+		expect(result.stdout).not.toContain("dev の購読");
+	});
+
+	test("知らないサブコマンドや、ID が数でないときは、使い方を表示して終わる", async () => {
+		const unknown = await sub(["unknown", "--env", "dev"]);
+		const notNumber = await sub(["remove", "abc", "--env", "dev"]);
+
+		expect(unknown.code).toBe(2);
+		expect(unknown.stderr).toContain("使い方");
+		expect(notNumber.code).toBe(2);
+	});
+});

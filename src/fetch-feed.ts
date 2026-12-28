@@ -7,6 +7,8 @@ export type FetchFeedOptions = {
 type Downloaded = {
 	body: string;
 	contentType: string;
+	// リダイレクトをたどったときは、最終の URL
+	url: string;
 };
 
 // リポジトリの URL などを付けると、取得先のサイトにオーナーの GitHub のアカウント名が伝わるので、名前だけにする
@@ -29,7 +31,20 @@ export async function fetchFeed(
 	url: string,
 	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
 ): Promise<Feed> {
-	const { body, contentType } = await download(url, timeoutMs);
+	return parse(await download(url, timeoutMs, "manual"));
+}
+
+// 購読を追加するときに使う。リダイレクトをたどり、最終の URL も返す。
+// 最終の URL を保存しておけば、Worker はリダイレクトをたどらずに取得できる（docs/DESIGN.md）
+export async function fetchFeedFollowingRedirects(
+	url: string,
+	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
+): Promise<{ feed: Feed; url: string }> {
+	const downloaded = await download(url, timeoutMs, "follow");
+	return { feed: parse(downloaded), url: downloaded.url };
+}
+
+function parse({ body, contentType, url }: Downloaded): Feed {
 	assertUtf8(contentType, body);
 	const feed = parseFeed(body);
 	return {
@@ -42,15 +57,19 @@ export async function fetchFeed(
 }
 
 // タイムアウトは本文を読み終えるまで効き、ヘッダーの後に本文が途切れることもあるので、本文を読み終えるまでを取得とする
-async function download(url: string, timeoutMs: number): Promise<Downloaded> {
+async function download(
+	url: string,
+	timeoutMs: number,
+	redirect: "manual" | "follow",
+): Promise<Downloaded> {
 	let response: Response;
 	let body: string;
 	try {
 		response = await fetch(url, {
 			headers: { "user-agent": USER_AGENT },
 			// Workers ではリダイレクトの先へのリクエストも、1回の実行の上限（50回）に数えられる。
-			// たどると、1件の取得に使う回数が決まらず、通知の送信まで上限で失敗しうるので、たどらない
-			redirect: "manual",
+			// たどると、1件の取得に使う回数が決まらないので、Worker ではたどらない
+			redirect,
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 		body = await response.text();
@@ -72,7 +91,12 @@ async function download(url: string, timeoutMs: number): Promise<Downloaded> {
 			`取得できません（ステータスコード ${response.status}）: ${url}`,
 		);
 	}
-	return { body, contentType: response.headers.get("content-type") ?? "" };
+	return {
+		body,
+		contentType: response.headers.get("content-type") ?? "",
+		// response.url は、リダイレクトをたどらなかったときも、取得した URL になる
+		url: response.url || url,
+	};
 }
 
 // response.text() は常に UTF-8 として読む。ほかの文字コードを変換せずにエラーにするのは、

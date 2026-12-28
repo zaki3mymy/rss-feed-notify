@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 async function migrate(
-	args: string[] = [dir],
+	args: string[] = ["--env", "dev", dir],
 	env: Record<string, string> = connection(),
 ): Promise<CommandResult> {
 	try {
@@ -196,7 +196,7 @@ test("適用済みのファイルより名前が前のファイルが、まだ�
 test("D1 の API がエラーを返したら、その内容を表示して止まる", async () => {
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
 
-	const result = await migrate([dir], {
+	const result = await migrate(["--env", "dev", dir], {
 		...connection(),
 		CLOUDFLARE_API_TOKEN: "wrong-token",
 	});
@@ -219,17 +219,26 @@ test("D1 の API が JSON でない応答を返したら、ステータスコー
 	expect(tables()).toEqual([]);
 });
 
-test("接続先の環境変数が足りなければ、足りない名前を表示して終わる", async () => {
-	const { D1_DATABASE_ID: _, ...env } = connection();
-
-	const result = await migrate([dir], env);
+test("--env がなければ、使い方を表示して終わる", async () => {
+	const result = await migrate([dir]);
 
 	expect(result.code).toBe(2);
-	expect(result.stderr).toContain("D1_DATABASE_ID");
+	expect(result.stderr).toContain("--env");
+	expect(tables()).toEqual([]);
+});
+
+test("D1_DATABASE_ID がなければ、環境の名前の D1 を探して適用する", async () => {
+	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
+	const { D1_DATABASE_ID: _, ...env } = connection();
+
+	const result = await migrate(["--env", "dev", dir], env);
+
+	expect(result.code).toBe(0);
+	expect(tables()).toEqual(["a"]);
 });
 
 test("ディレクトリを指定しなければ、リポジトリの migrations/ を適用する", async () => {
-	const result = await migrate([]);
+	const result = await migrate(["--env", "dev"]);
 
 	expect(result.code).toBe(0);
 	expect(result.stdout).toBe(
