@@ -4,7 +4,15 @@ import { type Database, deletePending, pendingNotices } from "./store.ts";
 
 // 未送信の新着を1回の送信にまとめて送り、送れたものを未送信から消す
 export async function send(db: Database, config: NotifyConfig): Promise<void> {
-	const { messages, sent } = packMessages(await pendingNotices(db));
+	const pending = await pendingNotices(db);
+	const { messages, sent } = packMessages(pending);
+	// 送れる量を超えて残した件数も出す。次の送信で送るが、残り続けるなら新着が多すぎることが分かる
+	console.log({
+		message: "send",
+		pending: pending.length,
+		sent: sent.length,
+		messages: messages.length,
+	});
 	if (messages.length === 0) {
 		return;
 	}

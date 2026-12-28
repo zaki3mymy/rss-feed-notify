@@ -38,6 +38,11 @@ export async function checkSubscription(
 			// 初めての確認では通知せず、今ある記事を見つけた記事として記録するだけにする
 			const ids = publishedEntries(feed.entries, now).map((e) => e.id);
 			statements = [checked, ...recordSeen(db, subscriptionId, ids)];
+			console.log({
+				message: "initialized",
+				subscriptionId,
+				entries: ids.length,
+			});
 		} else {
 			const seen = await seenEntryIds(db, subscriptionId);
 			const found = newEntries(feed.entries, seen, now);
@@ -53,9 +58,19 @@ export async function checkSubscription(
 				),
 				...recordPending(db, subscriptionId, feedTitle, found),
 			];
+			console.log({
+				message: "checked",
+				subscriptionId,
+				newEntries: found.length,
+			});
 		}
 	} catch (error) {
 		// 取得と解析の失敗は、購読の直近のエラーとして残す。投げると Queue が送り直し、同じ失敗をくり返すため
+		console.warn({
+			message: "check failed",
+			subscriptionId,
+			error: describeError(error),
+		});
 		statements = [
 			recordChecked(
 				db,
