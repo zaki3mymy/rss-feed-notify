@@ -51,7 +51,9 @@ resource "cloudflare_workers_script" "this" {
   # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにする。
   # 送り先を渡した環境では、OTLP で Grafana にも送る。送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。
   # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
-  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）
+  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）。
+  # src/tracing.ts は、トレースが有効でサンプリングの率が 1（既定）の前提で、traceparent のフラグを 01 に固定している。
+  # トレースを無効にしたり head_sampling_rate を下げたりするときは、合わせて直す
   observability = {
     enabled = true
     logs = {

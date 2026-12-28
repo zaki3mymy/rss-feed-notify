@@ -47,7 +47,7 @@ function fakeSpan(): FakeSpan {
 		setStatus: (status) => {
 			span.status = status;
 		},
-		// Cron の起動では traceFlags が 0 になる（Cloudflare のドキュメント）
+		// Cron の起動では traceFlags が 0 になる（workerd のソースの既定値。Cloudflare のドキュメントは、traceFlags がサンプリングを表さないとしている）
 		spanContext: () => ({ traceId: TRACE_ID, spanId: SPAN_ID, traceFlags: 0 }),
 	};
 	return span;

@@ -36,13 +36,16 @@ export function traceparent(
 	if (span === undefined) {
 		return undefined;
 	}
-	// traceFlags は見ない。Workers の traceFlags はサンプリングされたかを表さず、Cron の起動では 0 になる
-	// （Cloudflare の Custom spans のドキュメント）。サンプリングの率は既定の 1（すべて記録）なので、01 に固定する
+	// traceFlags は見ない。Workers の traceFlags はサンプリングされたかを表さない（Cloudflare の Custom spans の
+	// ドキュメント）。Cron の起動では 0 になる（workerd のソースの既定値）。0 を付けると受け取った側も記録しないので、
+	// 01 に固定する。トレースを有効にし、サンプリングの率を 1 にしている前提（tf/modules/rss_feed_notify/main.tf）。
+	// トレースを無効にしたり率を下げたりしても、ログが有効なら 0 でない ID が返り、保存されない親を指す値が付き続けるので、
+	// そのときはここも直す
 	const { traceId, spanId } = span.spanContext();
 	// 先頭の 0 が省かれることがあるので、決まった桁数まで埋める
 	const trace = traceId.padStart(32, "0");
 	const parent = spanId.padStart(16, "0");
-	// すべて 0 の ID は、W3C Trace Context で無効（トレースが無効なときは、この値になる）
+	// すべて 0 の ID は、W3C Trace Context で無効（Observability 全体が無効なときは、この値になる）
 	if (/^0+$/.test(trace) || /^0+$/.test(parent)) {
 		return undefined;
 	}

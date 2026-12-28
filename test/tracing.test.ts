@@ -43,7 +43,7 @@ test("スパンがない（トレースが無効な）ときや、ID がすべ�
 });
 
 test("traceFlags の値によらず、フラグは 01（記録する）にする", () => {
-	// Workers の traceFlags はサンプリングされたかを表さず、Cron の起動では 0 になる（Cloudflare のドキュメント）。
+	// Workers の traceFlags はサンプリングされたかを表さず、Cron の起動では 0 になる（workerd のソースの既定値。Cloudflare のドキュメントは、traceFlags がサンプリングを表さないとしている）。
 	// サンプリングの率は既定の 1（すべて記録）なので、01 に固定する
 	expect(
 		traceparent(
