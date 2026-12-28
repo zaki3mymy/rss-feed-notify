@@ -11,10 +11,7 @@ Worker、D1、Queue、Cron は Terraform（`tf/envs/dev`・`tf/envs/prod`）で�
 
 CD が使う AWS のロールと state のバケットは、GitHub の Environment（`develop`・`prod`）の Secrets に置いてあります。Cloudflare のトークンなどは、CD も SSM から読みます。
 
-| 環境 | Worker・D1 の名前 | tfstate のキー |
-|---|---|---|
-| dev | `dev-rss-feed-notify` | `rss-feed-notify/dev/terraform.tfstate` |
-| prod | `prod-rss-feed-notify` | `rss-feed-notify/terraform.tfstate` |
+Worker・D1・Queue の名前は [DESIGN.md](DESIGN.md) の「環境」に、tfstate のキーは `tf/envs/<環境>/backend.tf` にあります。
 
 ## リリースする
 
@@ -22,7 +19,7 @@ CD が使う AWS のロールと state のバケットは、GitHub の Environme
 2. PR にコメントされた prod の plan を確かめる
 3. PR をマージする（マージコミットで）。CD が prod にデプロイし、タグとリリースを作り、main を develop に取り込む
 
-CD は、Worker・Terraform・マイグレーションなどに関係するファイルが変わったときだけ動きます（`cd.yml` の `paths`）。リリースに関係するファイルの変更がないと、タグとリリースも作られません。そのときは、Actions から CD を手で動かします（`workflow_dispatch`）。
+CD は、Worker・Terraform・マイグレーションなどに関係するファイルが変わったときだけ動きます（`cd.yml` の `paths`）。リリースに関係するファイルの変更がないと、タグとリリースも作られません。そのときは、Actions から CD を、ブランチに `main` を選んで手で動かします（`workflow_dispatch`）。ほかのブランチを選ぶと、dev にデプロイするだけで、タグもリリースも作られません。
 
 手元からデプロイするときは、次の手順で行います。
 
@@ -79,7 +76,7 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 `npm run sub` と `npm run migrate` は、接続先を実行のたびに次の方法で決めます。値をファイルに保存したり、表示したりはしません。
 
 - Cloudflare の API トークンとアカウント ID：SSM（「前提」の表）から、手元の `aws` コマンドで読む
-- D1 の ID：D1 の名前（dev は `dev-rss-feed-notify`、prod は `prod-rss-feed-notify`）で探す
+- D1 の ID：環境の D1 の名前（[DESIGN.md](DESIGN.md) の「環境」）で探す
 - 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
 ## 動いたかを確かめる
