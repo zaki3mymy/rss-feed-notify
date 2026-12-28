@@ -48,9 +48,20 @@ resource "cloudflare_workers_script" "this" {
     },
   ]
 
-  # Cron の実行ごとのログ（console の出力とエラー）を、ダッシュボードで見られるようにする
+  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにする。
+  # 送り先を渡した環境では、OTLP で Grafana にも送る。送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。
+  # トレースは、送り先を渡した環境でだけ有効にする（有効にしたときの CPU 時間の増え方を、まず dev で確かめるため）
   observability = {
     enabled = true
+    logs = {
+      enabled         = true
+      invocation_logs = true
+      destinations    = var.otlp_destinations.logs
+    }
+    traces = {
+      enabled      = length(var.otlp_destinations.traces) > 0
+      destinations = var.otlp_destinations.traces
+    }
   }
 }
 

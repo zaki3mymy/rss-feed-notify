@@ -27,4 +27,6 @@ export async function dispatch(
 			})),
 		);
 	}
+	// 積めた後に出す（Queue に積めなかった実行で、振り分けた数が残らないように）
+	console.log({ message: "dispatch", subscriptions: ids.length });
 }

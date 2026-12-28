@@ -22,6 +22,8 @@ export async function checkSubscription(
 		return;
 	}
 	let statements: Statement[];
+	// 記録が成功した後に出す。先に出すと、D1 への書き込みに失敗して Queue が送り直したときに、同じ新着を何度も数えるため
+	let log: () => void;
 	try {
 		const feed = await fetchFeed(subscription.feedUrl);
 		const checked = recordChecked(
@@ -38,6 +40,12 @@ export async function checkSubscription(
 			// 初めての確認では通知せず、今ある記事を見つけた記事として記録するだけにする
 			const ids = publishedEntries(feed.entries, now).map((e) => e.id);
 			statements = [checked, ...recordSeen(db, subscriptionId, ids)];
+			log = () =>
+				console.log({
+					message: "initialized",
+					subscriptionId,
+					entries: ids.length,
+				});
 		} else {
 			const seen = await seenEntryIds(db, subscriptionId);
 			const found = newEntries(feed.entries, seen, now);
@@ -53,9 +61,21 @@ export async function checkSubscription(
 				),
 				...recordPending(db, subscriptionId, feedTitle, found),
 			];
+			log = () =>
+				console.log({
+					message: "checked",
+					subscriptionId,
+					newEntries: found.length,
+				});
 		}
 	} catch (error) {
 		// 取得と解析の失敗は、購読の直近のエラーとして残す。投げると Queue が送り直し、同じ失敗をくり返すため
+		log = () =>
+			console.warn({
+				message: "check failed",
+				subscriptionId,
+				error: describeError(error),
+			});
 		statements = [
 			recordChecked(
 				db,
@@ -71,4 +91,5 @@ export async function checkSubscription(
 	}
 	// 見つけた記事と未送信を1つの batch で書く。片方だけが残ると、通知されない記事か、二重に送る記事ができるため
 	await db.batch(statements);
+	log();
 }
