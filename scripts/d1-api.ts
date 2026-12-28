@@ -24,6 +24,8 @@ const CONNECTION_ENV = [
 
 const DEFAULT_BASE_URL = "https://api.cloudflare.com/client/v4";
 
+const MAX_ERROR_BODY_LENGTH = 200;
+
 export class MissingEnvError extends Error {}
 
 export function connectionFromEnv(env: NodeJS.ProcessEnv): D1Connection {
@@ -72,7 +74,17 @@ async function post(
 		},
 		body: JSON.stringify(body),
 	});
-	const json = (await response.json()) as QueryResponse;
+	const text = await response.text();
+	let json: QueryResponse;
+	try {
+		json = JSON.parse(text) as QueryResponse;
+	} catch {
+		// ゲートウェイの障害などで、D1 の API の形でない応答が返ることがある。ステータスコードがないと、
+		// 設定の誤りなのか一時的な障害なのかを見分けられないので、JSON の構文エラーをそのまま投げない
+		throw new Error(
+			`D1 の API が JSON でない応答を返しました（HTTP ${response.status}）: ${text.slice(0, MAX_ERROR_BODY_LENGTH)}`,
+		);
+	}
 	if (!response.ok || !json.success || json.result === null) {
 		const messages = json.errors.map((e) => `${e.message}（${e.code}）`);
 		throw new Error(

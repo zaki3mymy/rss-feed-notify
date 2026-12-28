@@ -206,6 +206,19 @@ test("D1 の API がエラーを返したら、その内容を表示して止ま
 	expect(tables()).toEqual([]);
 });
 
+test("D1 の API が JSON でない応答を返したら、ステータスコードと本文の先頭を表示して止まる", async () => {
+	// Cloudflare の手前のゲートウェイの障害などで、D1 の API の形でない応答が返る場合
+	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
+	api.failNextWithGatewayError();
+
+	const result = await migrate();
+
+	expect(result.code).toBe(1);
+	expect(result.stderr).toContain("502");
+	expect(result.stderr).toContain("Bad Gateway");
+	expect(tables()).toEqual([]);
+});
+
 test("接続先の環境変数が足りなければ、足りない名前を表示して終わる", async () => {
 	const { D1_DATABASE_ID: _, ...env } = connection();
 

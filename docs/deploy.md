@@ -33,8 +33,8 @@ dev の Worker は、なんでもお知らせくんの dry run で送るので�
 `npm run migrate` で、`migrations/` の SQL のうち、まだ適用していないものを D1 に適用します（[DESIGN.md](DESIGN.md) の「マイグレーション」）。接続先は環境変数で渡します。
 
 ```sh
-export CLOUDFLARE_API_TOKEN=<SSM の cloudflare-api-token>
-export CLOUDFLARE_ACCOUNT_ID=<SSM の cloudflare-account-id>
+export CLOUDFLARE_API_TOKEN=$(aws ssm get-parameter --region ap-northeast-1 --name /app/rss-feed-notify/cloudflare-api-token --with-decryption --query Parameter.Value --output text)
+export CLOUDFLARE_ACCOUNT_ID=$(aws ssm get-parameter --region ap-northeast-1 --name /app/rss-feed-notify/cloudflare-account-id --with-decryption --query Parameter.Value --output text)
 export D1_DATABASE_ID=$(terraform -chdir=tf/envs/dev output -raw d1_database_id)
 npm run migrate
 ```

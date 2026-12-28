@@ -5,6 +5,8 @@ export type MockD1Api = {
 	// テストで、マイグレーションの前の状態を作ったり、結果を確かめたりするため
 	db: DatabaseSync;
 	requests: unknown[];
+	// 次のリクエストに、D1 ではなくゲートウェイが返すような HTML のエラーを返す
+	failNextWithGatewayError: () => void;
 };
 
 type Query = { sql: string; params?: string[] };
@@ -15,14 +17,22 @@ export const API_TOKEN = "test-token";
 
 // D1 の REST API（POST /accounts/{account_id}/d1/database/{database_id}/query）を、ローカルの SQLite でまねる。
 // batch の文は、Worker の batch() と同じく1つのトランザクションで実行し、どれかが失敗したらすべて巻き戻す。
-// REST API が同じく巻き戻すかはドキュメントに書かれていないので、本物の D1 で確かめる（docs/deploy.md）
+// REST API が同じく巻き戻すかはドキュメントに書かれていないので、本物の D1 で確かめる（docs/DESIGN.md の「マイグレーション」）
 export function createMockD1Api(): MockD1Api {
 	const db = new DatabaseSync(":memory:");
 	// D1 は外部キーの制約を常に検査する
 	db.exec("PRAGMA foreign_keys = ON");
 	const requests: unknown[] = [];
+	let gatewayError = false;
 
 	async function handle(request: Request): Promise<Response> {
+		if (gatewayError) {
+			gatewayError = false;
+			return new Response("<html><body>502 Bad Gateway</body></html>", {
+				status: 502,
+				headers: { "content-type": "text/html" },
+			});
+		}
 		const path = new URL(request.url).pathname;
 		if (
 			request.method !== "POST" ||
@@ -50,7 +60,14 @@ export function createMockD1Api(): MockD1Api {
 		}
 	}
 
-	return { handle, db, requests };
+	return {
+		handle,
+		db,
+		requests,
+		failNextWithGatewayError: () => {
+			gatewayError = true;
+		},
+	};
 }
 
 function run(db: DatabaseSync, query: Query): unknown[] {
