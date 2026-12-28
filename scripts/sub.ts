@@ -3,9 +3,12 @@
 
 import { parseArgs } from "node:util";
 import { describeError } from "../src/describe-error.ts";
+import type { FeedEntry } from "../src/feed.ts";
 import { fetchFeedFollowingRedirects } from "../src/fetch-feed.ts";
+import { publishedEntries } from "../src/new-entries.ts";
 import { isUsageError, UsageError } from "./cli-args.ts";
 import {
+	batch,
 	type D1Connection,
 	parseEnvironment,
 	query,
@@ -117,9 +120,25 @@ async function add(connection: D1Connection, url: string): Promise<string> {
 			`すでに購読しています: [${existing?.id}] ${existing?.title ?? ""}\n${INDENT}${finalUrl}`,
 		);
 	}
+	const id = String(inserted.id);
+	// 今ある記事を記録し、初めての確認をここで済ませる。Worker の最初の確認に任せると、足してから最初の確認までに
+	// 出た記事も「今ある記事」として記録され、通知されないため。公開日が未来の記事は、公開された後に通知するので記録しない。
+	// 購読を足すのと別のリクエストになるので、ここで失敗しても initialized_at は空のまま残り、Worker の最初の確認が記録する
+	const entries = publishedEntries(feed.entries, new Date());
+	await batch(connection, [
+		...entries.map((entry) => ({
+			sql: "INSERT OR IGNORE INTO seen_entries (subscription_id, entry_id) VALUES (?, ?)",
+			params: [id, entry.id],
+		})),
+		{
+			sql: "UPDATE subscriptions SET initialized_at = ? WHERE id = ?",
+			params: [new Date().toISOString(), id],
+		},
+	]);
 	const lines = [
 		`購読しました: [${inserted.id}] ${feed.title || NO_TITLE}`,
 		`${INDENT}${finalUrl}`,
+		`${INDENT}今ある記事を記録しました: ${describeRecorded(entries)}`,
 	];
 	if (finalUrl !== url) {
 		lines.push(`リダイレクトをたどりました: ${url} → ${finalUrl}`);
@@ -163,6 +182,20 @@ async function setPaused(
 	}
 	const action = paused ? "一時停止しました" : "再開しました";
 	return `${action}: [${row.id}] ${row.title ?? ""}\n`;
+}
+
+function describeRecorded(entries: FeedEntry[]): string {
+	// 公開日のない記事は、いつのものか分からないので、最新を選ぶときには使わない
+	const latest = entries
+		.filter((e) => e.publishedAt !== null)
+		.reduce<FeedEntry | undefined>(
+			(a, b) =>
+				a === undefined || (b.publishedAt ?? 0) > (a.publishedAt ?? 0) ? b : a,
+			undefined,
+		);
+	return latest === undefined
+		? `${entries.length} 件`
+		: `${entries.length} 件（最新: ${latest.title}）`;
 }
 
 function parseId(value: string | undefined): number {
