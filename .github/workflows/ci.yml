@@ -5,16 +5,14 @@ on:
   # 関係するファイルが変わっていない PR では、changes ジョブの判定でほかのジョブをスキップする
   pull_request:
     branches: [main, develop]
-  # キャッシュを保存するため。PR で保存したキャッシュはその PR でしか使えないので、develop への push で保存する。
-  # CD ができたら、nandemo-oshirase と同じく CD から呼ぶ（workflow_call）ようにし、push はやめる
-  push:
-    branches: [develop]
+  # develop への push では、CD（cd.yml）がデプロイの前に呼ぶ
   workflow_call:
 
 permissions:
   contents: read
 
 env:
+  # キャッシュは CD から呼ばれたときだけ保存する。PR で作ったキャッシュはその PR でしか使えないので、PR では読むだけにする
   SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
 
 jobs:
@@ -170,6 +168,175 @@ jobs:
           path: ~/.terraform.d/plugin-cache
           key: ${{ steps.tf-cache.outputs.cache-primary-key }}
 
+  # PR の向き先の環境の plan を、PR にコメントする。prod の Terraform はまだないので、今は develop への PR だけ
+  terraform-plan:
+    runs-on: ubuntu-latest
+    name: Terraform Plan
+    needs: [changes, pre-commit]
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop' && needs.changes.outputs.code == 'true'
+    environment: develop
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write # plan の結果を PR にコメントするため
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+      # Pre-commit checks のジョブが保存したキャッシュを使う（読むだけ）
+      - name: Restore Nix store cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save: false
+
+      # 保存したときと同じパスを並べないと、キーが同じでも復元されない
+      - name: Restore npm and pre-commit cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pre-commit
+          key: tools-${{ runner.os }}-${{ hashFiles('package-lock.json', '.pre-commit-config.yaml', 'flake.lock') }}
+          restore-keys: tools-${{ runner.os }}-
+
+      # Terraform が上げる dist/worker.js を、CD と同じく作る。作らないと、plan に Worker の差分が出ない
+      - name: Build the Worker
+        run: nix develop -c bash -c 'npm ci && npm run build'
+
+      - name: Configure AWS credentials
+        id: aws
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-northeast-1
+          mask-aws-account-id: true
+
+      # Cloudflare のアカウント ID は、リポジトリとログに出さない（docs/SECURITY.md）。
+      # Terraform では sensitive だが、API のエラーメッセージなどに入ることがあるので、ログでもマスクする
+      - name: Mask the Cloudflare account ID
+        id: cloudflare
+        run: |
+          account_id=$(aws ssm get-parameter --name /app/rss-feed-notify/cloudflare-account-id \
+            --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.17.0"
+          terraform_wrapper: false
+
+      # Pre-commit checks のジョブが保存したプロバイダーのキャッシュを使う（読むだけ）
+      - name: Prepare Terraform provider cache
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+
+      - name: Restore Terraform provider cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: terraform-providers-${{ runner.os }}-${{ hashFiles('tf/envs/*/.terraform.lock.hcl') }}
+
+      - name: Terraform Init
+        env:
+          STATE_BUCKET: ${{ secrets.TERRAFORM_STATE_BUCKET }}
+        run: terraform -chdir=tf/envs/dev init -backend-config="bucket=$STATE_BUCKET"
+
+      - name: Terraform Plan
+        id: plan
+        # tee でログにも出しつつファイルに保存する。shell を明示すると pipefail が有効になり、plan の終了コードを握りつぶさない。
+        # -detailed-exitcode で、差分の有無を終了コードで受け取る（0: 差分なし、1: エラー、2: 差分あり）
+        shell: bash
+        run: |
+          code=0
+          terraform -chdir=tf/envs/dev plan -no-color -detailed-exitcode 2>&1 | tee "$RUNNER_TEMP/plan.txt" || code=$?
+          case "$code" in
+            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+
+      - name: Comment plan result
+        # plan が失敗した場合も、エラーの内容を PR に残す
+        if: always() && (steps.plan.outcome == 'success' || steps.plan.outcome == 'failure')
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          HAS_CHANGES: ${{ steps.plan.outputs.has_changes }}
+          AWS_ACCOUNT_ID: ${{ steps.aws.outputs.aws-account-id }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.cloudflare.outputs.account_id }}
+        with:
+          script: |
+            const fs = require('fs')
+            let plan = fs.existsSync(process.env.PLAN_FILE)
+              ? fs.readFileSync(process.env.PLAN_FILE, 'utf8')
+              : '(plan の出力がありません)'
+
+            // add-mask はコメントには効かないので、アカウント ID を *** に置き換える
+            for (const v of [process.env.AWS_ACCOUNT_ID, process.env.CLOUDFLARE_ACCOUNT_ID].filter((v) => v)) {
+              plan = plan.split(v).join('***')
+            }
+
+            // 公開リポジトリのコメントにリソースの ID が並ばないよう、既存リソースの読み込みの行を除く
+            const noise = /^\S.*: (Refreshing state\.\.\.|Reading\.\.\.|Read complete after|Preparing import\.\.\.|Opening\.\.\.|Opening complete after|Closing\.\.\.|Closing complete after)/
+            plan = plan.split('\n').filter((line) => !noise.test(line)).join('\n').trim()
+
+            // PR のコメントは 65,536 文字までなので、長すぎる場合は末尾を残して切り詰める
+            const limit = 60000
+            if (plan.length > limit) {
+              plan = '... (先頭を省略。全文は Actions のログを参照) ...\n' + plan.slice(-limit)
+            }
+
+            let body = '## Terraform Plan (dev)\n\n'
+            if (process.env.PLAN_OUTCOME !== 'success') {
+              body += ':x: **plan に失敗しました。**\n\n'
+            }
+            if (process.env.PLAN_OUTCOME === 'success' && process.env.HAS_CHANGES === 'false') {
+              body += 'No changes.'
+            } else {
+              body += ['<details>', '<summary>Show plan</summary>', '', '```', plan, '```', '', '</details>'].join('\n')
+            }
+
+            // このワークフローのコメントだと分かる目印（画面には表示されない）
+            const marker = '<!-- terraform-plan:dev -->'
+            body = `${marker}\n${body}`
+
+            // 新しくコメントし、最新の plan をいつも一番下に出す
+            const { data: created } = await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            })
+
+            // それより前の plan のコメントを Outdated として折りたたむ（人やほかのコメントには触らない）
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100,
+            })
+            for (const c of comments) {
+              if (c.id === created.id) continue
+              if (c.user?.login !== 'github-actions[bot]') continue
+              if (!c.body?.startsWith(marker)) continue
+              await github.graphql(
+                `mutation($id: ID!) {
+                  minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) {
+                    minimizedComment { isMinimized }
+                  }
+                }`,
+                { id: c.node_id },
+              )
+            }
+
   gitleaks:
     runs-on: ubuntu-latest
     name: Secret scan (gitleaks)
@@ -204,7 +371,7 @@ jobs:
     runs-on: ubuntu-latest
     name: CI result
     if: always()
-    needs: [changes, pre-commit, gitleaks]
+    needs: [changes, pre-commit, terraform-plan, gitleaks]
     permissions: {}
 
     steps:

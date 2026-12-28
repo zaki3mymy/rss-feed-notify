@@ -1,6 +1,13 @@
 # デプロイ
 
-Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だけで、手元から apply します。
+Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だけです。
+
+| きっかけ | 動くこと |
+|---|---|
+| develop への PR | CI が dev の plan を流し、結果を PR にコメントする |
+| develop へのマージ | CD（`.github/workflows/cd.yml`）が dev に apply し、`npm run migrate` でテーブルを作り、変える |
+
+CD が使う AWS のロールと state のバケットは、GitHub の Environment（`develop`）の Secrets に置いてあります。Cloudflare のトークンなどは、CD も SSM から読みます。手元からデプロイするときは、次の手順で行います。
 
 ## 前提
 

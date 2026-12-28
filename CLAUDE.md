@@ -11,6 +11,7 @@
 ## ブランチと PR
 
 - develop から作業ブランチを切り、develop に PR を出す（スカッシュでマージ）
+- develop にマージすると、CD が dev にデプロイする（[docs/deploy.md](docs/deploy.md)）。PR には dev の plan がコメントされる
 - PR のタイトルは Conventional Commits の形にする（`feat: ...`、`fix: ...`）。リリースの流れは nandemo-oshirase の docs/release.md と同じ
 
 ## 開発のコマンド
