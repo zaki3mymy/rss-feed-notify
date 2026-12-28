@@ -10,7 +10,7 @@ Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だ�
 
 | パラメータ | 中身 |
 |---|---|
-| `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（Workers Scripts と D1 の編集だけ） |
+| `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
 | `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
 | `/app/rss-feed-notify/dev/notify-endpoint` | なんでもお知らせくん（dev）の通知の API の URL |
 | `/app/rss-feed-notify/dev/notify-api-key` | なんでもお知らせくん（dev）の API キー |
@@ -43,5 +43,13 @@ dev の Worker は、なんでもお知らせくんの dry run で送るので�
 
 ## 動いたかを確かめる
 
-- Cron の実行：ダッシュボードの Worker の画面で、毎時5分の実行とエラーを見る。`console` の出力は Logs に出ます
-- 確認の結果：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` と `last_error` を見る。最初の確認では、今ある記事を通知済みとして記録するだけなので、`seen_entries` に行が増え、通知は送られません
+1. Cron の実行：ダッシュボードの Worker の画面で、毎時5分に実行されているか、エラーになっていないかを見る
+2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
+3. 通知のリクエスト（dry run）：新着を作るため、`seen_entries` から、今もフィードに載っている記事の行を1つ消す
+
+   ```sql
+   SELECT entry_id FROM seen_entries WHERE subscription_id = <ID>;
+   DELETE FROM seen_entries WHERE subscription_id = <ID> AND entry_id = '<記事の ID>';
+   ```
+
+   次の実行の後に同じ行が戻っていれば、dry run の送信に成功しています。Worker は、送信に成功したときだけ通知済みとして記録するためです。送信に失敗したときは、行が戻らず、Cron の実行がエラーになります
