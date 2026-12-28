@@ -1,0 +1,80 @@
+name: CD
+
+on:
+  push:
+    branches: [develop]
+    # Worker・Terraform・マイグレーションに関係するファイルが変わったときだけデプロイする。
+    # CI のキャッシュ（Nix のストアなど）は CD から呼ばれたときだけ保存されるので、キャッシュのキーになるファイルも入れる。
+    # Worker や Terraform に差分がなければ、apply は何も変えない
+    paths:
+      - "src/**"
+      - "tf/**"
+      - "migrations/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - "worker.json"
+      - ".github/workflows/cd.yml"
+      - ".github/actions/**"
+      - "flake.nix"
+      - "flake.lock"
+      - ".pre-commit-config.yaml"
+      # CD は ci.yml を呼ぶため、ci.yml の変更でも CD が動くかを確かめる
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+# dev へのデプロイを重ねない。どのブランチから手動で動かしても dev に apply するので、グループは環境で決める。
+# 途中で止めると state のロックファイルが残るので、キャンセルせずに待つ
+concurrency:
+  group: cd-dev
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    # Secrets は渡さない。ci.yml で Secrets を読む terraform-plan は PR のときだけ動き、CD から呼ばれたときは動かない
+    # 再利用ワークフローのジョブは、呼び出し元が許可した以上の権限を要求できない。
+    # ci.yml の terraform-plan ジョブが pull-requests: write を要求するため、ここで許可する
+    # （CD では terraform-plan は動かないが、権限のチェックは起動時に行われる）
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    name: Deploy to Cloudflare
+    environment: develop
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prepare Terraform
+        id: terraform
+        uses: ./.github/actions/terraform-dev
+        with:
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          state-bucket: ${{ secrets.TERRAFORM_STATE_BUCKET }}
+
+      - name: Terraform Apply
+        # PR の plan が state のロックを持っている間は、終わるまで待つ
+        run: terraform -chdir=tf/envs/dev apply -auto-approve -lock-timeout=10m
+
+      # apply の後に動かすのは、D1 は Terraform が作るため。apply とこの間に Cron が動くと、
+      # テーブルがなくて1回失敗するが、次の実行で確認し直されるので困らない（docs/DESIGN.md の「マイグレーション」）
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.terraform.outputs.cloudflare-account-id }}
+        run: |
+          token=$(aws ssm get-parameter --name /app/rss-feed-notify/cloudflare-api-token \
+            --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$token"
+          export CLOUDFLARE_API_TOKEN="$token"
+          D1_DATABASE_ID=$(terraform -chdir=tf/envs/dev output -raw d1_database_id)
+          export D1_DATABASE_ID
+          nix develop -c npm run migrate
