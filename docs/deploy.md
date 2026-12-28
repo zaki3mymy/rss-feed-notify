@@ -82,16 +82,16 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 
 ## Grafana にトレースとログを送る
 
-dev の Worker は、トレースとログを OTLP で Grafana Cloud（Tempo と Loki）に送ります。送り先（Cloudflare の Observability の Destination）は Terraform で管理できないので、ダッシュボードで手で作ります。Worker は送り先を名前で指定するので（`tf/envs/<環境>/main.tf` の `otlp_destinations`）、apply の前に作っておきます。
+今は dev の Worker だけが、トレースとログを OTLP で Grafana Cloud（Tempo と Loki）に送ります（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）。送り先（Cloudflare の Observability の Destination）は Terraform で管理できないので、ダッシュボードで手で作ります。Worker は送り先を名前で指定するので（`tf/envs/<環境>/main.tf` の `otlp_destinations`）、apply の前に作っておきます。
 
 1. Cloudflare のダッシュボードの Observability > Destinations で、次の2つを作る
 
    | 名前 | 種類 | URL |
    |---|---|---|
-   | `dev-rss-feed-notify-traces` | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
-   | `dev-rss-feed-notify-logs` | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
+   | `tf/envs/<環境>/main.tf` の `otlp_destinations.traces` の値 | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
+   | 同じく `otlp_destinations.logs` の値 | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
 
-2. どちらにも、ヘッダー `Authorization` を付ける。値は SSM の `/app/rss-feed-notify/dev/grafana-otlp-auth` にある（リポジトリの外で作っている）。Grafana のトークンを作り直したら、ここも直す
+2. どちらにも、ヘッダー `Authorization` を付ける。値は SSM の `/app/rss-feed-notify/<環境>/grafana-otlp-auth` にある（リポジトリの外で作っている）。Grafana のトークンを作り直したら、ここも直す
 
 ログには、振り分けた購読の数、購読ごとの確認の結果（見つけた新着の数、取得の失敗の理由）、送った件数が出ます。トークンや通知の API キーなどの秘密の値は出しません。
 

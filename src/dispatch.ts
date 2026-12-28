@@ -20,7 +20,6 @@ export async function dispatch(
 	now: Date,
 ): Promise<void> {
 	const ids = await activeSubscriptionIds(db);
-	console.log({ message: "dispatch", subscriptions: ids.length });
 	for (let i = 0; i < ids.length; i += MAX_MESSAGES_PER_BATCH) {
 		await queue.sendBatch(
 			ids.slice(i, i + MAX_MESSAGES_PER_BATCH).map((subscriptionId) => ({
@@ -28,4 +27,6 @@ export async function dispatch(
 			})),
 		);
 	}
+	// 積めた後に出す（Queue に積めなかった実行で、振り分けた数が残らないように）
+	console.log({ message: "dispatch", subscriptions: ids.length });
 }
