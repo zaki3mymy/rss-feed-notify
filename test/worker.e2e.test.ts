@@ -555,6 +555,19 @@ test("送れる量を超えた記事は未送信に残し、次の送信で送�
 	expect(await pendingIds(env.db)).toEqual([]);
 });
 
+test("トレースが無効な環境では、なんでもお知らせくんへのリクエストに traceparent を付けない", async () => {
+	// Miniflare ではトレースが動かないので、Cloudflare でトレースが無効なときと同じになる
+	const env = await start();
+	await subscribe(env.db, "/feeds/gigaviewer.xml", {
+		notified: ["giga_sample:episode:1001"],
+	});
+
+	await env.dispatch("2026-12-27T00:05:00Z");
+	await env.send("2026-12-27T00:20:00Z");
+
+	expect(env.notify.requests[0]?.traceparent).toBeNull();
+});
+
 test("dev では dry run で送り、LINE には届かないようにする", async () => {
 	const env = await start({ dryRun: true });
 	await subscribe(env.db, "/feeds/gigaviewer.xml", {

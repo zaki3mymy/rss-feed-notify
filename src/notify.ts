@@ -20,9 +20,15 @@ export class NotifyError extends Error {
 	}
 }
 
+export type NotifyOptions = {
+	// 送信の実行のトレースにつなげるための W3C Trace Context の値
+	traceparent?: string;
+};
+
 export async function notify(
 	config: NotifyConfig,
 	messages: string[],
+	{ traceparent }: NotifyOptions = {},
 ): Promise<void> {
 	let response: Response;
 	let body: string;
@@ -32,6 +38,7 @@ export async function notify(
 			headers: {
 				"content-type": "application/json",
 				"x-api-key": config.apiKey,
+				...(traceparent === undefined ? {} : { traceparent }),
 			},
 			body: JSON.stringify(
 				config.dryRun ? { messages, dry_run: true } : { messages },
