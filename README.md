@@ -8,15 +8,7 @@ Cloudflare Workers（Cron・Queues）と D1 で動きます。
 
 ## 購読を管理する
 
-```sh
-AWS_PROFILE=<プロファイル> npm run sub -- add <フィードの URL> --env prod
-AWS_PROFILE=<プロファイル> npm run sub -- list --env prod
-AWS_PROFILE=<プロファイル> npm run sub -- remove <ID> --env prod
-AWS_PROFILE=<プロファイル> npm run sub -- pause <ID> --env prod
-AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env prod
-```
-
-購読する前に `npm run feed -- <URL>` で、そのフィードを読めるかを確かめられます。
+`npm run sub` で、購読を追加・一覧・削除・一時停止・再開します。使い方は [docs/deploy.md](docs/deploy.md) の「購読を管理する」に書いています。
 
 ## ドキュメント
 
