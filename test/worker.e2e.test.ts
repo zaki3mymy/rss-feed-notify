@@ -43,16 +43,16 @@ const COMPATIBILITY_DATE: string = JSON.parse(
 ).compatibilityDate;
 
 // Miniflare の起動には数秒かかり、テストごとに起動するとコミットのたびの検査が遅くなるので、
-// dry run の設定ごとに1つだけ起動し、テストの前に D1 とモックを空にして使い回す
-const instances = new Map<boolean, Promise<Instance>>();
+// dry run の設定ごとに1つだけ起動し、テストの前に D1 とモックを空にして使い回す。
+// 起動は beforeAll で行う。最初のテストの中で起動すると、起動の時間がテストのタイムアウト（5 秒）に数えられ、
+// ほかのテストと並んで負荷が高いときに失敗するため
+const instances = new Map<boolean, Instance>();
 
 async function start({ dryRun = false } = {}): Promise<Env> {
-	let pending = instances.get(dryRun);
-	if (pending === undefined) {
-		pending = launch(dryRun);
-		instances.set(dryRun, pending);
+	const instance = instances.get(dryRun);
+	if (instance === undefined) {
+		throw new Error("beforeAll で Miniflare を起動していません");
 	}
-	const instance = await pending;
 	instance.mocks.feeds = createMockFeeds();
 	instance.mocks.notify = createMockNotify();
 	await instance.db.prepare("DELETE FROM seen_entries").run();
@@ -208,11 +208,13 @@ function fetchedPaths(feeds: MockFeeds): string[] {
 
 beforeAll(async () => {
 	await promisify(execFile)("npm", ["run", "--silent", "build"]);
+	for (const dryRun of [false, true]) {
+		instances.set(dryRun, await launch(dryRun));
+	}
 }, 60_000);
 
 afterAll(async () => {
-	const all = await Promise.all(instances.values());
-	await Promise.all(all.map((instance) => instance.mf.dispose()));
+	await Promise.all([...instances.values()].map((i) => i.mf.dispose()));
 });
 
 test("購読を追加して初めての確認では、通知せず、公開済みの記事を通知済みとして記録し、作品名を保存する", async () => {
