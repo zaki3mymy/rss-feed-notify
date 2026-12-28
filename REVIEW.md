@@ -20,7 +20,7 @@ Claude による PR のレビュー（[claude-review.yml](.github/workflows/clau
 - 送信と、通知済みの記録の両方に成功した記事が、もう一度通知される（記録に失敗したときの再送は、[docs/PRODUCT.md](docs/PRODUCT.md) で許している）
 - 購読を追加した直後に、過去の記事がまとめて通知される
 - テストや dev 環境から、本番の LINE に送信してしまう
-- 1回の実行で2通以上送るなど、LINE の送信数を必要以上に使う
+- 1回の確認で2通以上送るなど、LINE の送信数を必要以上に使う
 - 1つのフィードの取得や解析に失敗すると、ほかのフィードの確認も止まる
 - 秘密情報（通知 API のキー、Cloudflare の API トークン）や Cloudflare のアカウント ID が、ログやリポジトリに出る（リポジトリは公開）
 
@@ -34,6 +34,6 @@ Claude による PR のレビュー（[claude-review.yml](.github/workflows/clau
 - テスト：本物のフィード、通知 API、D1 にアクセスしていないか
 - 片方だけ変えると壊れるもの
   - Terraform で定義する Worker のバインディング（D1、シークレット）と、コードが読む名前
-  - Terraform の Cron の式と、ドキュメントに書いた確認の間隔
+  - Cron の式（`worker.json`）と、ドキュメントに書いた確認の間隔と遅れ
   - `package.json` の scripts と、`.pre-commit-config.yaml`・CI のワークフローでのツールの呼び方。ツール（Biome など）は scripts から呼び、オプションを scripts だけに書く
 - PR の本文の「リスクと戻し方」：差分から分かるリスクや、revert だけでは戻らない変更（D1 のマイグレーション、送信済みの通知）が抜けていないか

@@ -232,6 +232,12 @@ test("ディレクトリを指定しなければ、リポジトリの migrations
 	const result = await migrate([]);
 
 	expect(result.code).toBe(0);
-	expect(result.stdout).toBe("適用しました: 0001_init.sql\n");
-	expect(tables()).toEqual(["seen_entries", "subscriptions"]);
+	expect(result.stdout).toBe(
+		"適用しました: 0001_init.sql\n適用しました: 0002_pending_entries.sql\n",
+	);
+	expect(tables()).toEqual([
+		"pending_entries",
+		"seen_entries",
+		"subscriptions",
+	]);
 });

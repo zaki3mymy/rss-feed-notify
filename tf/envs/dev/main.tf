@@ -6,7 +6,8 @@ module "rss_feed_notify" {
 
   # npm run build の出力先
   script_path        = "${path.root}/../../../dist/worker.js"
-  compatibility_date = jsondecode(file("${path.root}/../../../worker.json")).compatibilityDate
+  compatibility_date = local.worker.compatibilityDate
+  cron_schedules     = values(local.worker.crons)
 
   notify_endpoint = data.aws_ssm_parameter.notify_endpoint.value
   notify_api_key  = data.aws_ssm_parameter.notify_api_key.value
@@ -28,4 +29,9 @@ data "aws_ssm_parameter" "notify_endpoint" {
 data "aws_ssm_parameter" "notify_api_key" {
   name            = "/app/rss-feed-notify/dev/notify-api-key"
   with_decryption = true
+}
+
+locals {
+  # Worker の互換日付と Cron の式。Worker とテストも同じファイルを読む
+  worker = jsondecode(file("${path.root}/../../../worker.json"))
 }

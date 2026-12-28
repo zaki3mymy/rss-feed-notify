@@ -19,6 +19,11 @@ variable "compatibility_date" {
   type        = string
 }
 
+variable "cron_schedules" {
+  description = "Worker を起動する Cron の式（振り分けと送信）"
+  type        = list(string)
+}
+
 variable "notify_endpoint" {
   description = "なんでもお知らせくんの通知の API の URL（/notify まで）"
   type        = string
