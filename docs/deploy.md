@@ -28,18 +28,26 @@ Terraform は `dist/worker.js` を上げます。`npm run build` を忘れると
 
 dev の Worker は、なんでもお知らせくんの dry run で送るので、LINE には届きません（[DESIGN.md](DESIGN.md) の「環境」）。
 
-## テーブルを作り、購読を入れる（CLI ができるまで）
+## テーブルを作る
+
+`npm run migrate` で、`migrations/` の SQL のうち、まだ適用していないものを D1 に適用します（[DESIGN.md](DESIGN.md) の「マイグレーション」）。接続先は環境変数で渡します。
+
+```sh
+export CLOUDFLARE_API_TOKEN=<SSM の cloudflare-api-token>
+export CLOUDFLARE_ACCOUNT_ID=<SSM の cloudflare-account-id>
+export D1_DATABASE_ID=$(terraform -chdir=tf/envs/dev output -raw d1_database_id)
+npm run migrate
+```
+
+## 購読を入れる（CLI ができるまで）
 
 購読を管理する CLI（`npm run sub`）ができるまでは、Cloudflare のダッシュボードの D1 の画面（`dev-rss-feed-notify` の Console）で SQL を流します。
 
-1. `migrations/0001_init.sql` の中身を流して、テーブルを作る
-2. 購読を1件入れる
+```sql
+INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
+```
 
-   ```sql
-   INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
-   ```
-
-   入れる前に、`npm run feed -- <URL>` で読めるか、リダイレクトしないかを確かめます。Worker はリダイレクトをたどりません（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
+入れる前に、`npm run feed -- <URL>` で読めるか、リダイレクトしないかを確かめます。Worker はリダイレクトをたどりません（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
 
 ## 動いたかを確かめる
 

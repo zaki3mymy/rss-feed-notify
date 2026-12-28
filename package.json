@@ -9,6 +9,7 @@
 		"test": "vitest run",
 		"feed": "node scripts/feed.ts",
 		"mock-feeds": "node scripts/mock-feeds.ts",
+		"migrate": "node scripts/migrate.ts",
 		"build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --target=es2024 --outfile=dist/worker.js"
 	},
 	"devDependencies": {

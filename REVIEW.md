@@ -28,6 +28,7 @@ Claude による PR のレビュー（[claude-review.yml](.github/workflows/clau
 
 - 通知と既読の記録の順番：送信が失敗したときに、既読として記録していないか
 - D1 のマイグレーション：適用済みのファイルを書き換えていないか。書き換えると、本番の D1 とテストの D1 でテーブルの形が変わる
+- テーブルを作り直すマイグレーション：`subscriptions` を消すと、`ON DELETE CASCADE` で `seen_entries` の行も消え、次の実行で過去の記事をまとめて通知する。`PRAGMA defer_foreign_keys` でも CASCADE は止まらない（[docs/DESIGN.md](docs/DESIGN.md) の「マイグレーション」）。子のテーブルの行が残ることをテストで確かめているか
 - CLI から D1 に送る SQL：値をパラメータで渡しているか。フィードの作品名などを、文字列の連結で SQL に入れていないか
 - 1回の実行で外へ送るリクエストの数：Workers の無料プランの上限（50回）を超えないか
 - テスト：本物のフィード、通知 API、D1 にアクセスしていないか
