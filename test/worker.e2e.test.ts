@@ -13,9 +13,8 @@ type Env = {
 	feeds: MockFeeds;
 	notify: MockNotify;
 	db: D1;
-	// 振り分けの Cron を動かし、積んだ購読の確認がすべて終わるまで待つ
-	dispatch: (scheduledTime: string) => Promise<void>;
-	// 送信の Cron を動かす
+	// 振り分けの Cron を動かし、積んだ購読の確認がすべて終わるまで待つ。購読が多いときは timeoutMs を延ばす
+	dispatch: (scheduledTime: string, timeoutMs?: number) => Promise<void>;
 	send: (scheduledTime: string) => Promise<void>;
 	// Queue を通さずに、受け取り側へ直接メッセージを渡す
 	receive: (body: unknown) => Promise<void>;
@@ -139,9 +138,9 @@ async function launch(dryRun: boolean): Promise<Instance> {
 		db,
 		mocks,
 		scheduled,
-		dispatch: async (scheduledTime) => {
+		dispatch: async (scheduledTime, timeoutMs) => {
 			await scheduled(WORKER.crons.dispatch, scheduledTime);
-			await waitUntilChecked(db, scheduledTime);
+			await waitUntilChecked(db, scheduledTime, timeoutMs);
 		},
 		send: (scheduledTime) => scheduled(WORKER.crons.send, scheduledTime),
 		receive: async (body) => {
@@ -156,10 +155,15 @@ async function launch(dryRun: boolean): Promise<Instance> {
 }
 
 // Queue は非同期に届くので、一時停止していない購読がすべて、この振り分けの時刻で確認されるまで待つ。
-// Miniflare は1件ずつ順に届けるので、購読が多いと数秒かかる。待つ上限はテストのタイムアウトに任せる
-async function waitUntilChecked(db: D1, scheduledTime: string): Promise<void> {
+// 待つ上限はテストのタイムアウト（既定は 5 秒）より短くする。Queue の受け取りが壊れたときに、
+// ただのタイムアウトではなく、ここで止まったことが分かるようにするため
+async function waitUntilChecked(
+	db: D1,
+	scheduledTime: string,
+	timeoutMs = 4_000,
+): Promise<void> {
 	const checkedAt = new Date(scheduledTime).toISOString();
-	const deadline = Date.now() + 60_000;
+	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		const row = await db
 			.prepare(
@@ -461,10 +465,10 @@ test("一時停止していない購読は、件数によらずすべて確認�
 		});
 	}
 
-	await env.dispatch("2026-12-27T00:05:00Z");
+	// Miniflare は Queue のメッセージを1件ずつ順に届けるので、45 件だと既定の 5 秒では足りない
+	await env.dispatch("2026-12-27T00:05:00Z", 25_000);
 
 	expect(env.feeds.requests).toHaveLength(45);
-	// 45 件の購読を入れて Queue で1件ずつ確認するので、既定の 5 秒では足りないことがある
 }, 30_000);
 
 test("Queue に積んだ後に購読が消されたり一時停止されたりしたら、その購読は確認しない", async () => {

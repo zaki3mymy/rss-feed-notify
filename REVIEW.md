@@ -26,14 +26,14 @@ Claude による PR のレビュー（[claude-review.yml](.github/workflows/clau
 
 ## 特に注意して見る場所
 
-- 通知と既読の記録の順番：送信が失敗したときに、既読として記録していないか
+- 見つけた記事と未送信の記録：`seen_entries` と `pending_entries` を1つの batch で記録しているか（片方だけが残ると、通知されない記事か、二重に送る記事ができる）。送信に成功する前に、未送信から消していないか
 - D1 のマイグレーション：適用済みのファイルを書き換えていないか。書き換えると、本番の D1 とテストの D1 でテーブルの形が変わる
 - テーブルを作り直すマイグレーション：`subscriptions` を消すと、`ON DELETE CASCADE` で `seen_entries` の行も消え、次の実行で過去の記事をまとめて通知する。`PRAGMA defer_foreign_keys` でも CASCADE は止まらない（[docs/DESIGN.md](docs/DESIGN.md) の「マイグレーション」）。子のテーブルの行が残ることをテストで確かめているか
 - CLI から D1 に送る SQL：値をパラメータで渡しているか。フィードの作品名などを、文字列の連結で SQL に入れていないか
 - 1回の実行で外へ送るリクエストの数：Workers の無料プランの上限（50回）を超えないか
 - テスト：本物のフィード、通知 API、D1 にアクセスしていないか
 - 片方だけ変えると壊れるもの
-  - Terraform で定義する Worker のバインディング（D1、シークレット）と、コードが読む名前
+  - Terraform で定義する Worker のバインディング（D1、Queue、シークレット）と、コードが読む名前
   - Cron の式（`worker.json`）と、ドキュメントに書いた確認の間隔と遅れ
   - `package.json` の scripts と、`.pre-commit-config.yaml`・CI のワークフローでのツールの呼び方。ツール（Biome など）は scripts から呼び、オプションを scripts だけに書く
 - PR の本文の「リスクと戻し方」：差分から分かるリスクや、revert だけでは戻らない変更（D1 のマイグレーション、送信済みの通知）が抜けていないか
