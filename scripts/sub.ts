@@ -103,40 +103,38 @@ function commandFor(
 
 async function add(connection: D1Connection, url: string): Promise<string> {
 	const { feed, url: finalUrl } = await fetchFeedFollowingRedirects(url);
-	// 同じ URL の購読は、テーブルの UNIQUE で足されない。足されなかったときは、既存の購読を伝える
-	const [inserted] = await query(connection, {
-		// 作品名が空なら保存しない（Worker の recordChecked と同じ扱い）
-		sql: `INSERT INTO subscriptions (feed_url, title) VALUES (?, NULLIF(?, ''))
-			ON CONFLICT (feed_url) DO NOTHING
-			RETURNING id`,
-		params: [finalUrl, feed.title],
+	const [existing] = await query(connection, {
+		sql: "SELECT id, title FROM subscriptions WHERE feed_url = ?",
+		params: [finalUrl],
 	});
-	if (inserted === undefined) {
-		const [existing] = await query(connection, {
-			sql: "SELECT id, title FROM subscriptions WHERE feed_url = ?",
-			params: [finalUrl],
-		});
+	if (existing !== undefined) {
+		// 既存の購読の記録には手を付けない（未送信の記事を通知済みとして扱わないため）
 		throw new Error(
-			`すでに購読しています: [${existing?.id}] ${existing?.title ?? ""}\n${INDENT}${finalUrl}`,
+			`すでに購読しています: [${existing.id}] ${existing.title ?? ""}\n${INDENT}${finalUrl}`,
 		);
 	}
-	const id = String(inserted.id);
-	// 今ある記事を記録し、初めての確認をここで済ませる。Worker の最初の確認に任せると、足してから最初の確認までに
-	// 出た記事も「今ある記事」として記録され、通知されないため。公開日が未来の記事は、公開された後に通知するので記録しない。
-	// 購読を足すのと別のリクエストになるので、ここで失敗しても initialized_at は空のまま残り、Worker の最初の確認が記録する
+	// 購読を足し、今ある記事を記録して、初めての確認をここで済ませる。Worker の最初の確認に任せると、足してから
+	// 最初の確認までに出た記事も「今ある記事」として記録され、通知されないため。公開日が未来の記事は、公開された後に
+	// 通知するので記録しない。
+	// 1つの batch で送るのは、途中で失敗したときに購読ごと巻き戻し、add をやり直すだけで済むようにするため。
+	// 記録の文は、購読の ID を feed_url から引く。ON CONFLICT を付けないのは、先の確認の後に同じ URL が足されていたら、
+	// 既存の購読に記録せず、UNIQUE の違反で全体を失敗させるため
 	const entries = publishedEntries(feed.entries, new Date());
-	await batch(connection, [
-		...entries.map((entry) => ({
-			sql: "INSERT OR IGNORE INTO seen_entries (subscription_id, entry_id) VALUES (?, ?)",
-			params: [id, entry.id],
-		})),
+	const [inserted] = await batch(connection, [
 		{
-			sql: "UPDATE subscriptions SET initialized_at = ? WHERE id = ?",
-			params: [new Date().toISOString(), id],
+			sql: `INSERT INTO subscriptions (feed_url, title, initialized_at)
+				VALUES (?, NULLIF(?, ''), ?)
+				RETURNING id`,
+			params: [finalUrl, feed.title, new Date().toISOString()],
 		},
+		...entries.map((entry) => ({
+			sql: `INSERT OR IGNORE INTO seen_entries (subscription_id, entry_id)
+				SELECT id, ? FROM subscriptions WHERE feed_url = ?`,
+			params: [entry.id, finalUrl],
+		})),
 	]);
 	const lines = [
-		`購読しました: [${inserted.id}] ${feed.title || NO_TITLE}`,
+		`購読しました: [${inserted?.[0]?.id}] ${feed.title || NO_TITLE}`,
 		`${INDENT}${finalUrl}`,
 		`${INDENT}今ある記事を記録しました: ${describeRecorded(entries)}`,
 	];

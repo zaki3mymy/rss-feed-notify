@@ -83,7 +83,7 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 ## 動いたかを確かめる
 
 1. Cron と Queue の実行：ダッシュボードの Worker の画面で、毎時5分（振り分け）と毎時20分（送信）に実行されているか、Queue からの実行がエラーになっていないかを見る
-2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
+2. 最初の確認：`npm run sub -- list --env <環境>` で、最後の確認の日時が入り、直近のエラーがないことを見る。今ある記事は `add` が `seen_entries` に記録しているので、最初の確認では、`add` の後に出た記事だけが `pending_entries` に入ります
 3. 通知のリクエスト（dry run）：新着を作るため、D1 の Console で、`seen_entries` から今もフィードに載っている記事の行を1つ消す
 
    ```sql

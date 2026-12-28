@@ -154,6 +154,27 @@ describe("add", () => {
 		expect(subscriptions()[0]?.title).toBeNull();
 	});
 
+	test("公開日が未来の記事は記録しない（公開された後に、新着として通知するため）", async () => {
+		await sub(["add", `${feeds.url}/feeds/future.xml`, "--env", "dev"]);
+
+		expect(seenIds(1)).toEqual(["future-1"]);
+	});
+
+	test("記事の記録に失敗したら、購読も足さない（やり直せば足せる）", async () => {
+		const url = `${feeds.url}/feeds/gigaviewer.xml`;
+		api.failNextBatch();
+
+		const failed = await sub(["add", url, "--env", "dev"]);
+
+		expect(failed.code).toBe(1);
+		expect(subscriptions()).toEqual([]);
+
+		const retried = await sub(["add", url, "--env", "dev"]);
+
+		expect(retried.code).toBe(0);
+		expect(seenIds(1)).toHaveLength(2);
+	});
+
 	test("リダイレクトをたどり、最終の URL を保存する", async () => {
 		const result = await sub(["add", `${feeds.url}/redirect`, "--env", "dev"]);
 
