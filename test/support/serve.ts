@@ -4,6 +4,7 @@ import {
 	type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 
 export type Server = {
 	url: string;
@@ -52,10 +53,14 @@ function toRequest(req: IncomingMessage): Request {
 			headers.set(name, value);
 		}
 	}
+	const hasBody = req.method !== "GET" && req.method !== "HEAD";
 	return new Request(`http://${req.headers.host}${req.url}`, {
 		method: req.method,
 		headers,
-	});
+		body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
+		// 本文をストリームで渡すときは、Fetch API の決まりで指定が要る
+		duplex: "half",
+	} as RequestInit);
 }
 
 // 本文を読み切ってからまとめて送ると、「ヘッダーの後に本文が遅れて届く」場合を再現できないので、届いた順に送る
