@@ -77,6 +77,16 @@ function subscriptions(): SubscriptionRow[] {
 		.all() as SubscriptionRow[];
 }
 
+function seenIds(subscriptionId: number): string[] {
+	return (
+		api.db
+			.prepare(
+				"SELECT entry_id FROM seen_entries WHERE subscription_id = ? ORDER BY entry_id",
+			)
+			.all(subscriptionId) as { entry_id: string }[]
+	).map((row) => row.entry_id);
+}
+
 function insert(
 	feedUrl: string,
 	{
@@ -97,7 +107,7 @@ function insert(
 }
 
 describe("add", () => {
-	test("フィードを取得して読めることを確かめ、作品名とともに購読に足す（初めての確認はまだ）", async () => {
+	test("フィードを取得して読めることを確かめ、作品名とともに購読に足し、今ある記事を記録して初めての確認を済ませる", async () => {
 		const url = `${feeds.url}/feeds/gigaviewer.xml`;
 
 		const result = await sub(["add", url, "--env", "dev"]);
@@ -105,7 +115,12 @@ describe("add", () => {
 		expect(result).toEqual({
 			code: 0,
 			stderr: "",
-			stdout: `購読しました: [1] となりのサンプル（作品A）\n    ${url}\n`,
+			stdout: [
+				"購読しました: [1] となりのサンプル（作品A）",
+				`    ${url}`,
+				"    今ある記事を記録しました: 2 件（最新: [第2話] 作品A）",
+				"",
+			].join("\n"),
 		});
 		expect(subscriptions()).toEqual([
 			{
@@ -113,8 +128,13 @@ describe("add", () => {
 				feed_url: url,
 				title: "となりのサンプル（作品A）",
 				paused: 0,
-				initialized_at: null,
+				initialized_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
 			},
+		]);
+		// 足した後に出た記事は、Worker の最初の確認で新着として通知される（記録した記事だけが通知済みになる）
+		expect(seenIds(1)).toEqual([
+			"giga_sample:episode:1001",
+			"giga_sample:episode:1002",
 		]);
 	});
 
@@ -124,9 +144,35 @@ describe("add", () => {
 		const result = await sub(["add", url, "--env", "dev"]);
 
 		expect(result.stdout).toBe(
-			`購読しました: [1] （作品名はまだありません）\n    ${url}\n`,
+			[
+				"購読しました: [1] （作品名はまだありません）",
+				`    ${url}`,
+				"    今ある記事を記録しました: 1 件（最新: 第1話）",
+				"",
+			].join("\n"),
 		);
 		expect(subscriptions()[0]?.title).toBeNull();
+	});
+
+	test("公開日が未来の記事は記録しない（公開された後に、新着として通知するため）", async () => {
+		await sub(["add", `${feeds.url}/feeds/future.xml`, "--env", "dev"]);
+
+		expect(seenIds(1)).toEqual(["future-1"]);
+	});
+
+	test("記事の記録に失敗したら、購読も足さない（やり直せば足せる）", async () => {
+		const url = `${feeds.url}/feeds/gigaviewer.xml`;
+		api.failNextBatch();
+
+		const failed = await sub(["add", url, "--env", "dev"]);
+
+		expect(failed.code).toBe(1);
+		expect(subscriptions()).toEqual([]);
+
+		const retried = await sub(["add", url, "--env", "dev"]);
+
+		expect(retried.code).toBe(0);
+		expect(seenIds(1)).toHaveLength(2);
 	});
 
 	test("リダイレクトをたどり、最終の URL を保存する", async () => {
@@ -149,6 +195,9 @@ describe("add", () => {
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain(`すでに購読しています: [${id}]`);
 		expect(subscriptions()).toHaveLength(1);
+		// 既存の購読の記録には手を付けない（未送信の記事を通知済み扱いにしないため）
+		expect(seenIds(id)).toEqual([]);
+		expect(subscriptions()[0]?.initialized_at).toBeNull();
 	});
 
 	test("取得できないか、フィードとして読めなければ、足さずに失敗する", async () => {

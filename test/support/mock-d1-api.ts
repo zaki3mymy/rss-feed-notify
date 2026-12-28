@@ -7,6 +7,8 @@ export type MockD1Api = {
 	requests: unknown[];
 	// 次のリクエストに、D1 ではなくゲートウェイが返すような HTML のエラーを返す
 	failNextWithGatewayError: () => void;
+	// 次の batch を、すべての文を実行した後に失敗させる（巻き戻ることを確かめるため。本物の D1 も巻き戻る）
+	failNextBatch: () => void;
 };
 
 type Query = { sql: string; params?: string[] };
@@ -26,6 +28,7 @@ export function createMockD1Api(): MockD1Api {
 	db.exec("PRAGMA foreign_keys = ON");
 	const requests: unknown[] = [];
 	let gatewayError = false;
+	let batchError = false;
 
 	async function handle(request: Request): Promise<Response> {
 		const url = new URL(request.url);
@@ -61,6 +64,10 @@ export function createMockD1Api(): MockD1Api {
 				results: run(db, query),
 				success: true,
 			}));
+			if (body.batch !== undefined && batchError) {
+				batchError = false;
+				throw new Error("D1_ERROR: mock batch failure");
+			}
 			db.exec("COMMIT");
 			return Response.json({ result, success: true, errors: [], messages: [] });
 		} catch (error) {
@@ -75,6 +82,9 @@ export function createMockD1Api(): MockD1Api {
 		requests,
 		failNextWithGatewayError: () => {
 			gatewayError = true;
+		},
+		failNextBatch: () => {
+			batchError = true;
 		},
 	};
 }

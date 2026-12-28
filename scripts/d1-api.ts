@@ -79,12 +79,14 @@ export async function query(
 	return result?.results ?? [];
 }
 
-// 複数の文を1回のリクエストで実行する。途中の文が失敗すると、前の文も巻き戻る（docs/DESIGN.md の「マイグレーション」）
+// 複数の文を1回のリクエストで実行し、文ごとの結果の行を返す。
+// 途中の文が失敗すると、前の文も巻き戻る（docs/DESIGN.md の「マイグレーション」）
 export async function batch(
 	connection: D1Connection,
 	statements: D1Query[],
-): Promise<void> {
-	await queryRequest(connection, { batch: statements });
+): Promise<Record<string, unknown>[][]> {
+	const results = await queryRequest(connection, { batch: statements });
+	return results.map((result) => result.results ?? []);
 }
 
 function queryRequest(
