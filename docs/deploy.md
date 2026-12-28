@@ -4,7 +4,7 @@ Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だ�
 
 ## 前提
 
-- Terraform 1.17 以上を入れる（devShell には入れていません）
+- Terraform を入れる（バージョンは `tf/envs/dev/versions.tf` の `required_version`。devShell には入れていません）
 - AWS の認証：tfstate のバケットと SSM のパラメータがあるアカウント（なんでもお知らせくんと同じ）に入れるようにする
 - 次の値は、リポジトリの外で SSM に置いてあります。Terraform は実行のたびに読みます
 

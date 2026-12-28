@@ -16,9 +16,9 @@ resource "cloudflare_workers_script" "this" {
   # 名前は src/worker.ts と src/config.ts の Env と合わせる
   bindings = [
     {
-      name = "DB"
-      type = "d1"
-      id   = cloudflare_d1_database.this.id
+      name        = "DB"
+      type        = "d1"
+      database_id = cloudflare_d1_database.this.id
     },
     {
       name = "NOTIFY_ENDPOINT"
