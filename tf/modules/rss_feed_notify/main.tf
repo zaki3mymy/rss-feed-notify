@@ -50,7 +50,8 @@ resource "cloudflare_workers_script" "this" {
 
   # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにする。
   # 送り先を渡した環境では、OTLP で Grafana にも送る。送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。
-  # トレースは、送り先を渡した環境でだけ有効にする（有効にしたときの CPU 時間の増え方を、まず dev で確かめるため）
+  # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
+  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）
   observability = {
     enabled = true
     logs = {
@@ -59,7 +60,7 @@ resource "cloudflare_workers_script" "this" {
       destinations    = var.otlp_destinations.logs
     }
     traces = {
-      enabled      = length(var.otlp_destinations.traces) > 0
+      enabled      = true
       destinations = var.otlp_destinations.traces
     }
   }

@@ -2,6 +2,7 @@
 
 export type NotifyRequest = {
 	apiKey: string | null;
+	traceparent: string | null;
 	body: { messages: string[]; dry_run?: boolean };
 };
 
@@ -23,6 +24,7 @@ export function createMockNotify(): MockNotify {
 		handle: async (request) => {
 			requests.push({
 				apiKey: request.headers.get("x-api-key"),
+				traceparent: request.headers.get("traceparent"),
 				body: (await request.json()) as NotifyRequest["body"],
 			});
 			return Response.json(
