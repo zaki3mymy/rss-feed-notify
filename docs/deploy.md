@@ -1,0 +1,55 @@
+# デプロイ
+
+Worker、D1、Cron は Terraform（`tf/`）で管理します。今は dev だけで、手元から apply します。
+
+## 前提
+
+- Terraform を入れる（バージョンは `tf/envs/dev/versions.tf` の `required_version`。devShell には入れていません）
+- AWS の認証：tfstate のバケットと SSM のパラメータがあるアカウント（なんでもお知らせくんと同じ）に入れるようにする
+- 次の値は、リポジトリの外で SSM に置いてあります。Terraform は実行のたびに読みます
+
+| パラメータ | 中身 |
+|---|---|
+| `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
+| `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
+| `/app/rss-feed-notify/dev/notify-endpoint` | なんでもお知らせくん（dev）の通知の API の URL |
+| `/app/rss-feed-notify/dev/notify-api-key` | なんでもお知らせくん（dev）の API キー |
+
+## dev にデプロイする
+
+```sh
+npm run build
+terraform -chdir=tf/envs/dev init -backend-config="bucket=<BUCKET_NAME>"
+terraform -chdir=tf/envs/dev plan
+terraform -chdir=tf/envs/dev apply
+```
+
+Terraform は `dist/worker.js` を上げます。`npm run build` を忘れると、古いビルドが上がるか、ファイルがなくて plan が失敗します。
+
+dev の Worker は、なんでもお知らせくんの dry run で送るので、LINE には届きません（[DESIGN.md](DESIGN.md) の「環境」）。
+
+## テーブルを作り、購読を入れる（CLI ができるまで）
+
+購読を管理する CLI（`npm run sub`）ができるまでは、Cloudflare のダッシュボードの D1 の画面（`dev-rss-feed-notify` の Console）で SQL を流します。
+
+1. `migrations/0001_init.sql` の中身を流して、テーブルを作る
+2. 購読を1件入れる
+
+   ```sql
+   INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
+   ```
+
+   入れる前に、`npm run feed -- <URL>` で読めるか、リダイレクトしないかを確かめます。Worker はリダイレクトをたどりません（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
+
+## 動いたかを確かめる
+
+1. Cron の実行：ダッシュボードの Worker の画面で、毎時5分に実行されているか、エラーになっていないかを見る
+2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
+3. 通知のリクエスト（dry run）：新着を作るため、`seen_entries` から、今もフィードに載っている記事の行を1つ消す
+
+   ```sql
+   SELECT entry_id FROM seen_entries WHERE subscription_id = <ID>;
+   DELETE FROM seen_entries WHERE subscription_id = <ID> AND entry_id = '<記事の ID>';
+   ```
+
+   次の実行の後に同じ行が戻っていれば、dry run の送信に成功しています。Worker は、送信に成功したときだけ通知済みとして記録するためです。送信に失敗したときは、行が戻らず、Cron の実行がエラーになります

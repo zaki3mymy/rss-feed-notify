@@ -50,7 +50,7 @@ jobs:
           while IFS= read -r f; do
             case "$f" in
               src/* | test/* | scripts/* | migrations/* | tf/* | .github/workflows/* | \
-              package.json | package-lock.json | tsconfig.json | vitest.config.ts | biome.json | \
+              package.json | package-lock.json | tsconfig.json | vitest.config.ts | biome.json | worker.json | \
               .pre-commit-config.yaml | flake.nix | flake.lock)
                 echo "matched: $f"
                 code=true
@@ -115,7 +115,31 @@ jobs:
       - name: Install dependencies
         run: nix develop -c npm ci
 
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.17.0"
+
+      # Terraform のプロバイダーを毎回ダウンロードしないよう、プラグインのキャッシュを使う。
+      # プロバイダーが変わるのは .terraform.lock.hcl が変わったときだけなので、それをキーにする
+      - name: Prepare Terraform provider cache
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+
+      - name: Restore Terraform provider cache
+        id: tf-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: terraform-providers-${{ runner.os }}-${{ hashFiles('tf/envs/*/.terraform.lock.hcl') }}
+
+      # validate には、プロバイダーとモジュールの取得が要る。state は使わないので backend は設定しない
+      - name: Terraform init (for validate)
+        run: terraform -chdir=tf/envs/dev init -backend=false
+
       # pre-commit/action は内部で Node.js 20 向けの actions/cache を使うため、直接実行する。
+      # terraform は flake に入れていないので、上の setup-terraform で入れたものを使う。
       # gitleaks のフックはステージした変更だけを見て、CI では何も検査しないので飛ばす（gitleaks のジョブで検査する）。
       # PR では、手元でコミットするときと同じく、変わったファイルだけを検査する（changes ジョブの all_files を参照）
       - name: Run pre-commit
@@ -138,6 +162,13 @@ jobs:
             ~/.npm
             ~/.cache/pre-commit
           key: ${{ steps.tool-cache.outputs.cache-primary-key }}
+
+      - name: Save Terraform provider cache
+        if: env.SAVE_CACHE == 'true' && steps.tf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: ${{ steps.tf-cache.outputs.cache-primary-key }}
 
   gitleaks:
     runs-on: ubuntu-latest
