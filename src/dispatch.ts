@@ -5,7 +5,7 @@ export type CheckMessage = {
 	// 振り分けの予定の時刻。受け取りが遅れても、この時刻を基準に公開日を比べる
 	scheduledTime: string;
 	// 振り分けのトレースの ID。受け取った側のスパンの属性に載せ、1回の振り分けの確認をまとめて探せるようにする。
-	// Workers は Queue を通したトレースを1つにまとめず、スパンのリンクも作れないため（docs/DESIGN.md）
+	// Workers は Queue を通したトレースを1つにまとめず、スパンのリンクを作る API もドキュメントにないため（docs/DESIGN.md）
 	dispatchTraceId?: string;
 };
 

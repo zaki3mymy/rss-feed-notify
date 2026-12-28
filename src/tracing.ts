@@ -36,17 +36,17 @@ export function traceparent(
 	if (span === undefined) {
 		return undefined;
 	}
-	const { traceId, spanId, traceFlags } = span.spanContext();
+	// traceFlags は見ない。Workers の traceFlags はサンプリングされたかを表さず、Cron の起動では 0 になる
+	// （Cloudflare の Custom spans のドキュメント）。サンプリングの率は既定の 1（すべて記録）なので、01 に固定する
+	const { traceId, spanId } = span.spanContext();
 	// 先頭の 0 が省かれることがあるので、決まった桁数まで埋める
 	const trace = traceId.padStart(32, "0");
 	const parent = spanId.padStart(16, "0");
-	// すべて 0 の ID は、W3C Trace Context で無効。
-	// 記録しない印（sampled のフラグが 0）の値も付けない。受け取った側は親に合わせて記録しないので、
-	// なんでもお知らせくんのトレースまで残らなくなるため
-	if (/^0+$/.test(trace) || /^0+$/.test(parent) || (traceFlags & 1) === 0) {
+	// すべて 0 の ID は、W3C Trace Context で無効（トレースが無効なときは、この値になる）
+	if (/^0+$/.test(trace) || /^0+$/.test(parent)) {
 		return undefined;
 	}
-	return `00-${trace}-${parent}-${traceFlags.toString(16).padStart(2, "0")}`;
+	return `00-${trace}-${parent}-01`;
 }
 
 export function activeSpan(
