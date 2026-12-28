@@ -8,7 +8,6 @@ import {
 	ACCOUNT_ID,
 	API_TOKEN,
 	createMockD1Api,
-	DATABASE_ID,
 	type MockD1Api,
 } from "./support/mock-d1-api.ts";
 import { type Server, serve } from "./support/serve.ts";
@@ -35,7 +34,7 @@ afterEach(async () => {
 });
 
 async function migrate(
-	args: string[] = [dir],
+	args: string[] = ["--env", "dev", dir],
 	env: Record<string, string> = connection(),
 ): Promise<CommandResult> {
 	try {
@@ -55,7 +54,6 @@ function connection(): Record<string, string> {
 	return {
 		CLOUDFLARE_API_TOKEN: API_TOKEN,
 		CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
-		D1_DATABASE_ID: DATABASE_ID,
 		CLOUDFLARE_API_BASE_URL: server.url,
 	};
 }
@@ -196,7 +194,7 @@ test("適用済みのファイルより名前が前のファイルが、まだ�
 test("D1 の API がエラーを返したら、その内容を表示して止まる", async () => {
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
 
-	const result = await migrate([dir], {
+	const result = await migrate(["--env", "dev", dir], {
 		...connection(),
 		CLOUDFLARE_API_TOKEN: "wrong-token",
 	});
@@ -219,17 +217,28 @@ test("D1 の API が JSON でない応答を返したら、ステータスコー
 	expect(tables()).toEqual([]);
 });
 
-test("接続先の環境変数が足りなければ、足りない名前を表示して終わる", async () => {
-	const { D1_DATABASE_ID: _, ...env } = connection();
-
-	const result = await migrate([dir], env);
+test("--env がなければ、使い方を表示して終わる", async () => {
+	const result = await migrate([dir]);
 
 	expect(result.code).toBe(2);
-	expect(result.stderr).toContain("D1_DATABASE_ID");
+	expect(result.stderr).toContain("--env");
+	expect(tables()).toEqual([]);
+});
+
+test("D1 は --env の名前で探し、環境変数の D1_DATABASE_ID は使わない（別の環境を操作しないため）", async () => {
+	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
+
+	const result = await migrate(["--env", "dev", dir], {
+		...connection(),
+		D1_DATABASE_ID: "another-environment",
+	});
+
+	expect(result.code).toBe(0);
+	expect(tables()).toEqual(["a"]);
 });
 
 test("ディレクトリを指定しなければ、リポジトリの migrations/ を適用する", async () => {
-	const result = await migrate([]);
+	const result = await migrate(["--env", "dev"]);
 
 	expect(result.code).toBe(0);
 	expect(result.stdout).toBe(

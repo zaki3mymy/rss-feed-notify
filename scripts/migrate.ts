@@ -1,18 +1,22 @@
-// migrations/ の SQL のうち、まだ適用していないものを D1 に適用する（npm run migrate -- [ディレクトリ]）。
+// migrations/ の SQL のうち、まだ適用していないものを D1 に適用する（npm run migrate -- --env <dev|prod> [ディレクトリ]）。
 // CD が Terraform の apply の後に動かす。手元からも動かせる（docs/deploy.md）
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { describeError } from "../src/describe-error.ts";
+import { isUsageError } from "./cli-args.ts";
 import {
 	batch,
-	connectionFromEnv,
 	type D1Connection,
-	MissingEnvError,
+	parseEnvironment,
 	query,
+	resolveConnection,
 } from "./d1-api.ts";
 
 const DEFAULT_DIR = "migrations";
+
+const USAGE = "使い方: npm run migrate -- --env <dev|prod> [ディレクトリ]";
 
 // wrangler と同じ形にする。後で wrangler を使うことになっても、適用の記録をそのまま使えるため
 const CREATE_RECORD_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
@@ -24,22 +28,21 @@ const CREATE_RECORD_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
 process.exitCode = await main(process.argv.slice(2));
 
 async function main(args: string[]): Promise<number> {
-	const [dir = DEFAULT_DIR] = args;
-	let connection: D1Connection;
 	try {
-		connection = connectionFromEnv(process.env);
-	} catch (error) {
-		if (error instanceof MissingEnvError) {
-			console.error(error.message);
-			return 2;
-		}
-		throw error;
-	}
-
-	try {
-		await migrate(connection, dir);
+		const { values, positionals } = parseArgs({
+			args,
+			options: { env: { type: "string" } },
+			allowPositionals: true,
+		});
+		const environment = parseEnvironment(values.env);
+		const [dir = DEFAULT_DIR] = positionals;
+		await migrate(await resolveConnection(environment, process.env), dir);
 		return 0;
 	} catch (error) {
+		if (isUsageError(error)) {
+			console.error(`${error.message}\n${USAGE}`);
+			return 2;
+		}
 		console.error(describeError(error));
 		return 1;
 	}

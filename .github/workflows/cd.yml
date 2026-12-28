@@ -67,14 +67,7 @@ jobs:
 
       # apply の後に動かすのは、D1 は Terraform が作るため。apply とこの間に Cron が動くと、
       # テーブルがなくて1回失敗するが、次の実行で確認し直されるので困らない（docs/DESIGN.md の「マイグレーション」）
+      # トークンとアカウント ID は SSM から、D1 の ID は名前から、npm run migrate が手元と同じ方法で決める。
+      # アカウント ID は「Prepare Terraform」でマスクしている。トークンは表示しない
       - name: Apply D1 migrations
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ steps.terraform.outputs.cloudflare-account-id }}
-        run: |
-          token=$(aws ssm get-parameter --name /app/rss-feed-notify/cloudflare-api-token \
-            --with-decryption --query Parameter.Value --output text)
-          echo "::add-mask::$token"
-          export CLOUDFLARE_API_TOKEN="$token"
-          D1_DATABASE_ID=$(terraform -chdir=tf/envs/dev output -raw d1_database_id)
-          export D1_DATABASE_ID
-          nix develop -c npm run migrate
+        run: nix develop -c npm run migrate -- --env dev

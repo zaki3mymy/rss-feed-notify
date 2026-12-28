@@ -37,30 +37,39 @@ dev の Worker は、なんでもお知らせくんの dry run で送るので�
 
 ## テーブルを作る
 
-`npm run migrate` で、`migrations/` の SQL のうち、まだ適用していないものを D1 に適用します（[DESIGN.md](DESIGN.md) の「マイグレーション」）。接続先は環境変数で渡します。
+CD が apply の後に `npm run migrate` を動かし、`migrations/` の SQL のうち、まだ適用していないものを D1 に適用します（[DESIGN.md](DESIGN.md) の「マイグレーション」）。手元から動かすときは、次のようにします。
 
 ```sh
-export CLOUDFLARE_API_TOKEN=$(aws ssm get-parameter --region ap-northeast-1 --name /app/rss-feed-notify/cloudflare-api-token --with-decryption --query Parameter.Value --output text)
-export CLOUDFLARE_ACCOUNT_ID=$(aws ssm get-parameter --region ap-northeast-1 --name /app/rss-feed-notify/cloudflare-account-id --with-decryption --query Parameter.Value --output text)
-export D1_DATABASE_ID=$(terraform -chdir=tf/envs/dev output -raw d1_database_id)
-npm run migrate
+AWS_PROFILE=<プロファイル> npm run migrate -- --env dev
 ```
 
-## 購読を入れる（CLI ができるまで）
+## 購読を管理する
 
-購読を管理する CLI（`npm run sub`）ができるまでは、Cloudflare のダッシュボードの D1 の画面（`dev-rss-feed-notify` の Console）で SQL を流します。
+`npm run sub` で、購読を追加・一覧・削除・一時停止・再開します。どの環境を操作するかは `--env` で必ず指定します（既定値はありません）。
 
-```sql
-INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
+```sh
+AWS_PROFILE=<プロファイル> npm run sub -- add <フィードの URL> --env dev
+AWS_PROFILE=<プロファイル> npm run sub -- list --env dev
+AWS_PROFILE=<プロファイル> npm run sub -- remove <ID> --env dev
+AWS_PROFILE=<プロファイル> npm run sub -- pause <ID> --env dev
+AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 ```
 
-入れる前に、`npm run feed -- <URL>` で読めるか、リダイレクトしないかを確かめます。Worker はリダイレクトをたどりません（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
+- `add` はフィードを取得して読めるかを確かめ、リダイレクトをたどって最終の URL を保存します。Worker はリダイレクトをたどらないためです（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
+- `remove` は、その購読の見つけた記事と未送信も消します。同じフィードを足し直すと、初めての確認からやり直します（今ある記事は通知されません）
+- `list` の「直近のエラー」で、取得に失敗している購読や、移転したフィード（移転先が出ます）が分かります
+
+`npm run sub` と `npm run migrate` は、接続先を実行のたびに次の方法で決めます。値をファイルに保存したり、表示したりはしません。
+
+- Cloudflare の API トークンとアカウント ID：SSM（「前提」の表）から、手元の `aws` コマンドで読む
+- D1 の ID：D1 の名前（dev は `dev-rss-feed-notify`、prod は `rss-feed-notify`）で探す
+- 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
 ## 動いたかを確かめる
 
 1. Cron と Queue の実行：ダッシュボードの Worker の画面で、毎時5分（振り分け）と毎時20分（送信）に実行されているか、Queue からの実行がエラーになっていないかを見る
 2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
-3. 通知のリクエスト（dry run）：新着を作るため、`seen_entries` から、今もフィードに載っている記事の行を1つ消す
+3. 通知のリクエスト（dry run）：新着を作るため、D1 の Console で、`seen_entries` から今もフィードに載っている記事の行を1つ消す
 
    ```sql
    SELECT entry_id FROM seen_entries WHERE subscription_id = <ID>;
