@@ -6,7 +6,7 @@
 
 - リポジトリは公開しています。コード、コミット、PR、Issue は、だれでも読めます
 - 使う人はオーナー1人だけです（[PRODUCT.md](PRODUCT.md)）
-- Worker は Cron で起動するだけで、HTTP のリクエストを受け付けません。外から呼べる入口はありません
+- Worker は Cron と、自分が積んだ Queue のメッセージで起動するだけで、HTTP のリクエストを受け付けません。外から呼べる入口はありません
 - 購読を登録できるのは、CLI を使えるオーナーだけです
 
 ## 守るもの
@@ -14,7 +14,7 @@
 | 守るもの | 漏れたら何が起きるか | 守り方 |
 |---|---|---|
 | なんでもお知らせくんの API キー | だれでもオーナーの LINE にメッセージを送れる。LINE の送信数を使いきられ、ほかの通知も届かなくなる | SSM（AWS Systems Manager のパラメータストア）に置き、Terraform が Worker のシークレットに入れる。Terraform の state（S3）にも残る。ログ、エラーメッセージ、リポジトリに出さない |
-| Cloudflare の API トークン | Worker や D1 を書き換えられる、消される | SSM にだけ置き、Terraform は実行のたびに読む（state と plan には残らない）。権限は Workers Scripts と D1 の編集だけにする |
+| Cloudflare の API トークン | Worker、D1、Queue を書き換えられる、消される | SSM にだけ置き、Terraform は実行のたびに読む（state と plan には残らない）。権限は Workers Scripts、D1、Queues の編集だけにする |
 | Cloudflare のアカウント ID | 単独では悪用されにくいが、攻撃の手がかりになる | SSM に置き、Terraform が読む。リポジトリとログに書かない |
 | 非公開のリポジトリの名前 | 存在や用途が知られる | コード、ドキュメント、コミット、PR に書かない |
 

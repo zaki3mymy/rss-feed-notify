@@ -26,6 +26,11 @@ resource "cloudflare_workers_script" "this" {
       database_id = cloudflare_d1_database.this.id
     },
     {
+      name       = "CHECK_QUEUE"
+      type       = "queue"
+      queue_name = cloudflare_queue.check.queue_name
+    },
+    {
       name = "NOTIFY_ENDPOINT"
       type = "plain_text"
       text = var.notify_endpoint
@@ -49,13 +54,32 @@ resource "cloudflare_workers_script" "this" {
   }
 }
 
-# 確認の間隔は docs/DESIGN.md・docs/PRODUCT.md（1時間ごと）と合わせる
+# Worker は、起動した Cron の式で振り分けと送信を分ける。式は worker.json の1か所に置き、Worker と同じ値を使う
 resource "cloudflare_workers_cron_trigger" "this" {
   account_id  = var.account_id
   script_name = cloudflare_workers_script.this.script_name
-  schedules = [
-    { cron = "5 * * * *" },
-  ]
+  schedules   = [for cron in var.cron_schedules : { cron = cron }]
+}
+
+# 振り分けの Cron が購読を1件ずつ積み、受け取り側が1件ずつ確認する。
+# 1回の実行で扱うフィードを1件にして、無料プランの CPU 時間の上限（1回 10 ms）に収めるため（docs/DESIGN.md）
+resource "cloudflare_queue" "check" {
+  account_id = var.account_id
+  queue_name = "${var.name}-check"
+}
+
+resource "cloudflare_queue_consumer" "check" {
+  account_id  = var.account_id
+  queue_id    = cloudflare_queue.check.queue_id
+  type        = "worker"
+  script_name = cloudflare_workers_script.this.script_name
+  settings = {
+    batch_size = 1
+    # 送り直すのは、D1 に書けないなど Worker 自体が失敗したときだけ（フィードの取得の失敗は送り直さない）。
+    # 次の振り分けで同じ購読がもう一度積まれるので、何度も送り直す必要はない
+    max_retries = 3
+    retry_delay = 60
+  }
 }
 
 # Worker は HTTP のリクエストを受け付けない（docs/SECURITY.md）。workers.dev の URL も公開しない

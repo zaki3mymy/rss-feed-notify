@@ -58,7 +58,7 @@ INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
 
 ## 動いたかを確かめる
 
-1. Cron の実行：ダッシュボードの Worker の画面で、毎時5分に実行されているか、エラーになっていないかを見る
+1. Cron と Queue の実行：ダッシュボードの Worker の画面で、毎時5分（振り分け）と毎時20分（送信）に実行されているか、Queue からの実行がエラーになっていないかを見る
 2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
 3. 通知のリクエスト（dry run）：新着を作るため、`seen_entries` から、今もフィードに載っている記事の行を1つ消す
 
@@ -67,4 +67,4 @@ INSERT INTO subscriptions (feed_url) VALUES ('<フィードの URL>');
    DELETE FROM seen_entries WHERE subscription_id = <ID> AND entry_id = '<記事の ID>';
    ```
 
-   次の実行の後に同じ行が戻っていれば、dry run の送信に成功しています。Worker は、送信に成功したときだけ通知済みとして記録するためです。送信に失敗したときは、行が戻らず、Cron の実行がエラーになります
+   次の毎時5分の後に、`seen_entries` に同じ行が戻り、`pending_entries` にその記事が入ります。毎時20分の後に `pending_entries` が空になっていれば、dry run の送信に成功しています。送信に失敗したときは、`pending_entries` に残り、Cron の実行がエラーになります

@@ -1,121 +1,74 @@
-import { mapConcurrently } from "./concurrency.ts";
 import { describeError } from "./describe-error.ts";
 import { fetchFeed } from "./fetch-feed.ts";
-import { type Notice, packMessages } from "./message.ts";
 import { newEntries, publishedEntries } from "./new-entries.ts";
-import { type NotifyConfig, notify } from "./notify.ts";
 import {
-	type CheckResult,
+	activeSubscription,
 	type Database,
-	dueSubscriptions,
-	notifiedEntryIds,
 	recordChecked,
-	recordNotified,
-	type Subscription,
+	recordPending,
+	recordSeen,
+	type Statement,
+	seenEntryIds,
 } from "./store.ts";
 
-// Workers の無料プランは、1回の実行で外へのリクエストが 50 回まで。通知の送信の分を残す（docs/DESIGN.md）
-export const MAX_SUBSCRIPTIONS_PER_RUN = 40;
-
-// Workers で同時に開ける接続の数（docs/DESIGN.md）
-const MAX_CONCURRENT_FETCHES = 6;
-
-type Checked = {
-	result: CheckResult;
-	// 初めての確認で、通知せずに記録する記事
-	initialEntryIds: string[];
-	notices: Notice[];
-};
-
-// 購読しているフィードを確認し、新着を1回の送信にまとめて通知する（docs/DESIGN.md の「1回の実行の流れ」）
-export async function check(
+// 1つの購読のフィードを確認し、新着を見つけた記事と未送信に記録する。通知は送信の Cron がまとめて送る
+export async function checkSubscription(
 	db: Database,
-	notifyConfig: NotifyConfig,
+	subscriptionId: number,
 	now: Date,
 ): Promise<void> {
-	const subscriptions = await dueSubscriptions(db, MAX_SUBSCRIPTIONS_PER_RUN);
-	// D1 の batch は、空の配列を渡すと失敗する（確認する購読がない、すべて一時停止中など）
-	if (subscriptions.length === 0) {
+	const subscription = await activeSubscription(db, subscriptionId);
+	if (subscription === null) {
 		return;
 	}
-	const checked = await mapConcurrently(
-		subscriptions,
-		MAX_CONCURRENT_FETCHES,
-		(subscription) => checkOne(db, subscription, now),
-	);
-	// 確認の結果と初めての確認の記録は、通知の成否に関係なく残す
-	await db.batch([
-		...checked.map(({ result }) => recordChecked(db, result, now)),
-		...checked.flatMap(({ result, initialEntryIds }) =>
-			recordNotified(
-				db,
-				initialEntryIds.map((entryId) => ({
-					subscriptionId: result.subscriptionId,
-					entryId,
-				})),
-			),
-		),
-	]);
-
-	const { messages, sent } = packMessages(checked.flatMap((c) => c.notices));
-	if (messages.length === 0) {
-		return;
-	}
-	// 失敗したら通知済みとして記録せずに投げる。次の確認で送り直し、実行の失敗としてログにも残る
-	await notify(notifyConfig, messages);
-	await db.batch(
-		recordNotified(
-			db,
-			sent.map((n) => ({
-				subscriptionId: n.subscriptionId,
-				entryId: n.entry.id,
-			})),
-		),
-	);
-}
-
-// 1つの購読の失敗で、ほかの購読の確認が止まらないよう、取得と解析の失敗はここで受け止める
-async function checkOne(
-	db: Database,
-	subscription: Subscription,
-	now: Date,
-): Promise<Checked> {
+	let statements: Statement[];
 	try {
 		const feed = await fetchFeed(subscription.feedUrl);
-		const result: CheckResult = {
-			subscriptionId: subscription.id,
-			feedTitle: feed.title,
-			error: null,
-			initialized: true,
-		};
-		if (!subscription.initialized) {
-			return {
-				result,
-				initialEntryIds: publishedEntries(feed.entries, now).map((e) => e.id),
-				notices: [],
-			};
-		}
-		const notified = await notifiedEntryIds(db, subscription.id);
-		return {
-			result,
-			initialEntryIds: [],
-			notices: newEntries(feed.entries, notified, now).map((entry) => ({
-				subscriptionId: subscription.id,
-				// フィードの作品名が空でも、どの作品の新着か分かるように、保存した作品名か URL を使う
-				feedTitle: feed.title || subscription.title || subscription.feedUrl,
-				entry,
-			})),
-		};
-	} catch (error) {
-		return {
-			result: {
-				subscriptionId: subscription.id,
-				feedTitle: null,
-				error: describeError(error),
-				initialized: false,
+		const checked = recordChecked(
+			db,
+			{
+				subscriptionId,
+				feedTitle: feed.title,
+				error: null,
+				initialized: true,
 			},
-			initialEntryIds: [],
-			notices: [],
-		};
+			now,
+		);
+		if (!subscription.initialized) {
+			// 初めての確認では通知せず、今ある記事を見つけた記事として記録するだけにする
+			const ids = publishedEntries(feed.entries, now).map((e) => e.id);
+			statements = [checked, ...recordSeen(db, subscriptionId, ids)];
+		} else {
+			const seen = await seenEntryIds(db, subscriptionId);
+			const found = newEntries(feed.entries, seen, now);
+			// フィードの作品名が空でも、どの作品の新着か分かるように、保存した作品名か URL を使う
+			const feedTitle =
+				feed.title || subscription.title || subscription.feedUrl;
+			statements = [
+				checked,
+				...recordSeen(
+					db,
+					subscriptionId,
+					found.map((e) => e.id),
+				),
+				...recordPending(db, subscriptionId, feedTitle, found),
+			];
+		}
+	} catch (error) {
+		// 取得と解析の失敗は、購読の直近のエラーとして残す。投げると Queue が送り直し、同じ失敗をくり返すため
+		statements = [
+			recordChecked(
+				db,
+				{
+					subscriptionId,
+					feedTitle: null,
+					error: describeError(error),
+					initialized: false,
+				},
+				now,
+			),
+		];
 	}
+	// 見つけた記事と未送信を1つの batch で書く。片方だけが残ると、通知されない記事か、二重に送る記事ができるため
+	await db.batch(statements);
 }
