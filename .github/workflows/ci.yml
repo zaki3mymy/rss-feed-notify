@@ -47,7 +47,7 @@ jobs:
           all_files=false
           while IFS= read -r f; do
             case "$f" in
-              src/* | test/* | scripts/* | migrations/* | tf/* | .github/workflows/* | \
+              src/* | test/* | scripts/* | migrations/* | tf/* | .github/workflows/* | .github/actions/* | \
               package.json | package-lock.json | tsconfig.json | vitest.config.ts | biome.json | worker.json | \
               .pre-commit-config.yaml | flake.nix | flake.lock)
                 echo "matched: $f"
@@ -183,79 +183,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Nix
-        uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
-
-      # Pre-commit checks のジョブが保存したキャッシュを使う（読むだけ）
-      - name: Restore Nix store cache
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      - name: Prepare Terraform
+        id: terraform
+        uses: ./.github/actions/terraform-dev
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
-          save: false
-
-      # 保存したときと同じパスを並べないと、キーが同じでも復元されない
-      - name: Restore npm and pre-commit cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.npm
-            ~/.cache/pre-commit
-          key: tools-${{ runner.os }}-${{ hashFiles('package-lock.json', '.pre-commit-config.yaml', 'flake.lock') }}
-          restore-keys: tools-${{ runner.os }}-
-
-      # Terraform が上げる dist/worker.js を、CD と同じく作る。作らないと、plan に Worker の差分が出ない
-      - name: Build the Worker
-        run: nix develop -c bash -c 'npm ci && npm run build'
-
-      - name: Configure AWS credentials
-        id: aws
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ap-northeast-1
-          mask-aws-account-id: true
-
-      # Cloudflare のアカウント ID は、リポジトリとログに出さない（docs/SECURITY.md）。
-      # Terraform では sensitive だが、API のエラーメッセージなどに入ることがあるので、ログでもマスクする
-      - name: Mask the Cloudflare account ID
-        id: cloudflare
-        run: |
-          account_id=$(aws ssm get-parameter --name /app/rss-feed-notify/cloudflare-account-id \
-            --with-decryption --query Parameter.Value --output text)
-          echo "::add-mask::$account_id"
-          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: "~1.17.0"
-          terraform_wrapper: false
-
-      # Pre-commit checks のジョブが保存したプロバイダーのキャッシュを使う（読むだけ）
-      - name: Prepare Terraform provider cache
-        run: |
-          mkdir -p "$HOME/.terraform.d/plugin-cache"
-          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
-
-      - name: Restore Terraform provider cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.terraform.d/plugin-cache
-          key: terraform-providers-${{ runner.os }}-${{ hashFiles('tf/envs/*/.terraform.lock.hcl') }}
-
-      - name: Terraform Init
-        env:
-          STATE_BUCKET: ${{ secrets.TERRAFORM_STATE_BUCKET }}
-        run: terraform -chdir=tf/envs/dev init -backend-config="bucket=$STATE_BUCKET"
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          state-bucket: ${{ secrets.TERRAFORM_STATE_BUCKET }}
 
       - name: Terraform Plan
         id: plan
         # tee でログにも出しつつファイルに保存する。shell を明示すると pipefail が有効になり、plan の終了コードを握りつぶさない。
-        # -detailed-exitcode で、差分の有無を終了コードで受け取る（0: 差分なし、1: エラー、2: 差分あり）
+        # -detailed-exitcode で、差分の有無を終了コードで受け取る（0: 差分なし、1: エラー、2: 差分あり）。
+        # CD の apply が state のロックを持っている間は、終わるまで待つ
         shell: bash
         run: |
           code=0
-          terraform -chdir=tf/envs/dev plan -no-color -detailed-exitcode 2>&1 | tee "$RUNNER_TEMP/plan.txt" || code=$?
+          terraform -chdir=tf/envs/dev plan -no-color -detailed-exitcode -lock-timeout=10m 2>&1 | tee "$RUNNER_TEMP/plan.txt" || code=$?
           case "$code" in
             0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
             2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
@@ -270,8 +213,8 @@ jobs:
           PLAN_FILE: ${{ runner.temp }}/plan.txt
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
           HAS_CHANGES: ${{ steps.plan.outputs.has_changes }}
-          AWS_ACCOUNT_ID: ${{ steps.aws.outputs.aws-account-id }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ steps.cloudflare.outputs.account_id }}
+          AWS_ACCOUNT_ID: ${{ steps.terraform.outputs.aws-account-id }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.terraform.outputs.cloudflare-account-id }}
         with:
           script: |
             const fs = require('fs')
@@ -294,7 +237,9 @@ jobs:
               plan = '... (先頭を省略。全文は Actions のログを参照) ...\n' + plan.slice(-limit)
             }
 
-            let body = '## Terraform Plan (dev)\n\n'
+            // 続けて push したときにどのコミットの結果かが分かり、レビューが plan を使えるようにする。
+            // context.sha はマージコミットなので使わない
+            let body = `## Terraform Plan (dev)\n\n対象のコミット: ${context.payload.pull_request.head.sha}\n\n`
             if (process.env.PLAN_OUTCOME !== 'success') {
               body += ':x: **plan に失敗しました。**\n\n'
             }
