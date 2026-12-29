@@ -91,7 +91,7 @@ dev と prod の Worker は、トレースとログを OTLP で Grafana Cloud（
    | `tf/modules/rss_feed_notify/main.tf` の `traces` の `destinations` の値 | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
    | 同じく `logs` の `destinations` の値 | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
 
-2. どちらにも、ヘッダー `Authorization` を付ける。値は、リポジトリの外で Cloudflare のアカウントで1つ作り、SSM に置いている。Grafana のトークンを作り直したら、ここも直す
+2. どちらにも、ヘッダー `Authorization` を付ける。値は、リポジトリの外で Cloudflare のアカウントで1つ作り、SSM に置いている。パラメータの名前は、Grafana の OTLP の認証情報を管理している非公開のリポジトリの名前を含むので、ここには書かない（[SECURITY.md](SECURITY.md) の「守るもの」）。そのリポジトリの Grafana の設定の、Cloudflare 用の認証情報の出力（置いた場所）を見る。rss-feed-notify の下（`/app/rss-feed-notify/`）にある Grafana の値は使わない（前に dev 用に作ったもので、消す）。Grafana のトークンを作り直したら、ここも直す
 
 件数などは、トレースの実行ごとのスパンの属性（`rss.` で始まるもの）に載ります。振り分けた購読の数、購読ごとの確認の結果と見つけた新着の数、送った件数などです。確認のスパンには振り分けのトレースの ID（`rss.dispatch.trace_id`）も載るので、Tempo で `{ span.rss.dispatch.trace_id = "<ID>" }` と探すと、1回の振り分けの確認をまとめて見られます。`<ID>` は 32 桁です。Tempo の検索結果ではトレースの ID の先頭の 0 が省かれるので、32 桁に足りなければ、先頭を 0 で埋めます。送信のトレースは、なんでもお知らせくんのトレースとつながります。
 
