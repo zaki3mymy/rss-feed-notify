@@ -17,7 +17,8 @@ export type Subscription = {
 	id: number;
 	feedUrl: string;
 	title: string | null;
-	// 購読を始めた日時（今ある記事を記録し終えた日時）。まだ記録していなければ null
+	// 購読を始めた日時（今ある記事を取得する前の時刻）。これより前に公開された記事は新着にしない。
+	// まだ今ある記事を記録していなければ null
 	initializedAt: Date | null;
 };
 
