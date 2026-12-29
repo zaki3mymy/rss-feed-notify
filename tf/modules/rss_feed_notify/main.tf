@@ -48,8 +48,9 @@ resource "cloudflare_workers_script" "this" {
     },
   ]
 
-  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにする。
-  # 送り先を渡した環境では、OTLP で Grafana にも送る。送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。
+  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにし、OTLP で Grafana にも送る。
+  # 送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。送り先はアカウント単位の設定で、Grafana のスタックも1つなので、
+  # dev と prod で同じ送り先を使う。環境は、Workers が付ける service.name（Worker の名前）で区別できる。
   # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
   # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）。
   # src/tracing.ts は、トレースが有効でサンプリングの率が 1（既定）の前提で、traceparent のフラグを 01 に固定している。
@@ -59,11 +60,11 @@ resource "cloudflare_workers_script" "this" {
     logs = {
       enabled         = true
       invocation_logs = true
-      destinations    = var.otlp_destinations.logs
+      destinations    = ["rss-feed-notify-logs"]
     }
     traces = {
       enabled      = true
-      destinations = var.otlp_destinations.traces
+      destinations = ["rss-feed-notify-traces"]
     }
   }
 }

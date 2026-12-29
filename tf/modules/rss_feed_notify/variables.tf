@@ -39,12 +39,3 @@ variable "notify_dry_run" {
   description = "true なら、なんでもお知らせくんの dry run で送り、LINE には届かない"
   type        = bool
 }
-
-variable "otlp_destinations" {
-  description = "ログとトレースを OTLP で送る、Cloudflare の Observability の送り先の名前"
-  type = object({
-    logs   = list(string)
-    traces = list(string)
-  })
-  default = { logs = [], traces = [] }
-}
