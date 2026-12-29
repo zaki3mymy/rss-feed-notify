@@ -17,7 +17,8 @@ export type Subscription = {
 	id: number;
 	feedUrl: string;
 	title: string | null;
-	initialized: boolean;
+	// 購読を始めた日時（今ある記事を記録し終えた日時）。まだ記録していなければ null
+	initializedAt: Date | null;
 };
 
 export type CheckResult = {
@@ -43,7 +44,7 @@ export async function activeSubscription(
 ): Promise<Subscription | null> {
 	const { results } = await db
 		.prepare(
-			`SELECT id, feed_url, title, initialized_at IS NOT NULL AS initialized
+			`SELECT id, feed_url, title, initialized_at
 			FROM subscriptions
 			WHERE id = ? AND paused = 0`,
 		)
@@ -52,7 +53,7 @@ export async function activeSubscription(
 			id: number;
 			feed_url: string;
 			title: string | null;
-			initialized: number;
+			initialized_at: string | null;
 		}>();
 	const row = results[0];
 	if (row === undefined) {
@@ -62,7 +63,8 @@ export async function activeSubscription(
 		id: row.id,
 		feedUrl: row.feed_url,
 		title: row.title,
-		initialized: row.initialized === 1,
+		initializedAt:
+			row.initialized_at === null ? null : new Date(row.initialized_at),
 	};
 }
 

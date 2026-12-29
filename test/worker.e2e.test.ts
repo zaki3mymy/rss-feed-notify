@@ -205,17 +205,18 @@ async function migrate(db: D1): Promise<void> {
 async function subscribe(
 	db: D1,
 	path: string,
-	{ initialized = true, notified = [] as string[], paused = false } = {},
+	{
+		initialized = true,
+		initializedAt = "2026-01-01T00:00:00.000Z",
+		notified = [] as string[],
+		paused = false,
+	} = {},
 ): Promise<number> {
 	const row = await db
 		.prepare(
 			"INSERT INTO subscriptions (feed_url, paused, initialized_at) VALUES (?, ?, ?) RETURNING id",
 		)
-		.bind(
-			`${FEEDS}${path}`,
-			paused ? 1 : 0,
-			initialized ? "2026-01-01T00:00:00.000Z" : null,
-		)
+		.bind(`${FEEDS}${path}`, paused ? 1 : 0, initialized ? initializedAt : null)
 		.first<{ id: number }>();
 	const id = row?.id ?? 0;
 	for (const entryId of notified) {
@@ -301,6 +302,21 @@ test("振り分けでは通知せず、新着を未送信として記録する",
 	await env.dispatch("2026-12-27T00:05:00Z");
 
 	expect(env.notify.requests).toEqual([]);
+	expect(await pendingIds(env.db)).toEqual(["giga_sample:episode:1002"]);
+	expect(await seenIds(env.db, id)).toEqual([
+		"giga_sample:episode:1001",
+		"giga_sample:episode:1002",
+	]);
+});
+
+test("購読を始める前に公開された記事が後からフィードに載っても、通知せず、見つけた記事として記録する", async () => {
+	const env = await start();
+	const id = await subscribe(env.db, "/feeds/gigaviewer.xml", {
+		initializedAt: "2026-10-01T00:00:00.000Z",
+	});
+
+	await env.dispatch("2026-12-27T00:05:00Z");
+
 	expect(await pendingIds(env.db)).toEqual(["giga_sample:episode:1002"]);
 	expect(await seenIds(env.db, id)).toEqual([
 		"giga_sample:episode:1001",
