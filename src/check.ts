@@ -1,6 +1,6 @@
 import { describeError } from "./describe-error.ts";
 import { fetchFeed } from "./fetch-feed.ts";
-import { newEntries, publishedEntries } from "./new-entries.ts";
+import { newEntries, publishedEntries, unseenEntries } from "./new-entries.ts";
 import {
 	activeSubscription,
 	type Database,
@@ -46,14 +46,15 @@ export async function checkSubscription(
 			},
 			now,
 		);
-		if (!subscription.initialized) {
+		if (subscription.initializedAt === null) {
 			// 初めての確認では通知せず、今ある記事を見つけた記事として記録するだけにする
 			const ids = publishedEntries(feed.entries, now).map((e) => e.id);
 			statements = [checked, ...recordSeen(db, subscriptionId, ids)];
 			outcome = { status: "initialized", recorded: ids.length };
 		} else {
 			const seen = await seenEntryIds(db, subscriptionId);
-			const found = newEntries(feed.entries, seen, now);
+			const unseen = unseenEntries(feed.entries, seen, now);
+			const found = newEntries(unseen, subscription.initializedAt);
 			// フィードの作品名が空でも、どの作品の新着か分かるように、保存した作品名か URL を使う
 			const feedTitle =
 				feed.title || subscription.title || subscription.feedUrl;
@@ -62,7 +63,7 @@ export async function checkSubscription(
 				...recordSeen(
 					db,
 					subscriptionId,
-					found.map((e) => e.id),
+					unseen.map((e) => e.id),
 				),
 				...recordPending(db, subscriptionId, feedTitle, found),
 			];

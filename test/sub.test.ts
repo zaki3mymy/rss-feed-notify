@@ -138,6 +138,24 @@ describe("add", () => {
 		]);
 	});
 
+	test("購読を始めた日時は、フィードを取得する前の時刻にする（取得中に公開された記事を、新着として通知できるように）", async () => {
+		const mock = createMockFeeds();
+		let requestedAt = 0;
+		const server = await serve((request) => {
+			requestedAt = Date.now();
+			return mock.handle(request);
+		});
+		try {
+			// 応答が遅れるフィードを使い、取得の後の時刻なら必ず requestedAt より後になるようにする
+			await sub(["add", `${server.url}/slow`, "--env", "dev"]);
+		} finally {
+			await server.close();
+		}
+
+		const initializedAt = Date.parse(subscriptions()[0]?.initialized_at ?? "");
+		expect(initializedAt).toBeLessThanOrEqual(requestedAt);
+	});
+
 	test("フィードの作品名が空なら、作品名を保存せず、そのことを表示する（Worker と同じく空の作品名は保存しない）", async () => {
 		const url = `${feeds.url}/feeds/no-title.xml`;
 

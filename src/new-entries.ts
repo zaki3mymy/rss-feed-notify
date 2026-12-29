@@ -19,12 +19,23 @@ export function publishedEntries(entries: FeedEntry[], now: Date): FeedEntry[] {
 	});
 }
 
-export function newEntries(
+export function unseenEntries(
 	entries: FeedEntry[],
-	notifiedIds: ReadonlySet<string>,
+	seenIds: ReadonlySet<string>,
 	now: Date,
 ): FeedEntry[] {
 	return publishedEntries(entries, now).filter(
-		(entry) => !notifiedIds.has(entry.id),
+		(entry) => !seenIds.has(entry.id),
+	);
+}
+
+// 購読を始める前に公開された記事を除く。サイトが過去の話を後からフィードに載せることがあり、記録にないだけでは
+// 新着と言えないため。「公開から何日以内」で絞らないのは、一時停止や取得の失敗が長引いた間の記事を取りこぼすため
+export function newEntries(
+	unseen: FeedEntry[],
+	subscribedAt: Date,
+): FeedEntry[] {
+	return unseen.filter(
+		(entry) => entry.publishedAt === null || entry.publishedAt >= subscribedAt,
 	);
 }
