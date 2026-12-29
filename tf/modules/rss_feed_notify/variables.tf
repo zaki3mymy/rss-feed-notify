@@ -39,3 +39,9 @@ variable "notify_dry_run" {
   description = "true なら、なんでもお知らせくんの dry run で送り、LINE には届かない"
   type        = bool
 }
+
+variable "placement_region" {
+  description = "フィードの確認を動かす場所に近い、クラウドのリージョン（aws:ap-northeast-1 など）。null なら場所を決めない"
+  type        = string
+  default     = null
+}

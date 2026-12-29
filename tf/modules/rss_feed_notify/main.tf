@@ -19,7 +19,7 @@ resource "cloudflare_workers_script" "this" {
   compatibility_date = var.compatibility_date
 
   # 名前は src/worker.ts と src/config.ts の Env と合わせる
-  bindings = [
+  bindings = concat([
     {
       name        = "DB"
       type        = "d1"
@@ -46,7 +46,18 @@ resource "cloudflare_workers_script" "this" {
       type = "plain_text"
       text = tostring(var.notify_dry_run)
     },
-  ]
+    ], var.placement_region == null ? [] : [
+    {
+      name    = "SELF"
+      type    = "service"
+      service = var.name
+    },
+  ])
+
+  placement = var.placement_region == null ? null : {
+    mode   = "targeted"
+    target = [{ region = var.placement_region }]
+  }
 
   # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにし、OTLP で Grafana にも送る。
   # 送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。送り先はアカウント単位の設定で、Grafana のスタックも1つなので、
