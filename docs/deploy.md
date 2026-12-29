@@ -33,8 +33,8 @@ CD は、Worker・Terraform・マイグレーションなどに関係するフ�
 |---|---|
 | `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
 | `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
-| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | 通知の API の URL。dev・prod とも、なんでもお知らせくんの dev の値（理由は [DESIGN.md](DESIGN.md) の「環境」） |
-| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | 通知の API キー。dev・prod とも、なんでもお知らせくんの dev の値 |
+| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | 通知の API の URL。宛先まで含める（環境ごとの送り先と理由は [DESIGN.md](DESIGN.md) の「環境」） |
+| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | 通知の API キー。同じ環境の、なんでもお知らせくんの値 |
 
 ## 手元からデプロイする
 
@@ -47,7 +47,7 @@ terraform -chdir=tf/envs/<dev|prod> apply
 
 Terraform は `dist/worker.js` を上げます。`npm run build` を忘れると、古いビルドが上がるか、ファイルがなくて plan が失敗します。
 
-dev の Worker は、なんでもお知らせくんの dry run で送るので、LINE には届きません（[DESIGN.md](DESIGN.md) の「環境」）。
+dev の Worker は、なんでもお知らせくんの dry run で送るので、どこにも届きません（[DESIGN.md](DESIGN.md) の「環境」）。
 
 ## テーブルを作る
 

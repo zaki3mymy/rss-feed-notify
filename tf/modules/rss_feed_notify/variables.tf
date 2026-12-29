@@ -25,7 +25,7 @@ variable "cron_schedules" {
 }
 
 variable "notify_endpoint" {
-  description = "なんでもお知らせくんの通知の API の URL（/notify まで）"
+  description = "なんでもお知らせくんの通知の API の URL。宛先を付けるときは /notify/<宛先名> まで（docs/DESIGN.md の「環境」）"
   type        = string
 }
 
