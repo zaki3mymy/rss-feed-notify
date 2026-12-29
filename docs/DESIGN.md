@@ -84,8 +84,10 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 
 | 環境 | 通知 | 用途 |
 |---|---|---|
-| prod（`prod-rss-feed-notify`） | 本番の LINE に送る | 普段使う |
-| dev（`dev-rss-feed-notify`） | なんでもお知らせくんの dry run で送り、LINE には届かない | Cloudflare からフィードを取得できるかなど、本番の前の確認。dev と prod は同じ LINE のチャネルを使うので、dev から実際に送ると送信数が減る |
+| prod（`prod-rss-feed-notify`） | なんでもお知らせくんの dev に送り、オーナーの LINE に届く | 普段使う |
+| dev（`dev-rss-feed-notify`） | なんでもお知らせくんの dev に dry run で送り、LINE には届かない | Cloudflare からフィードを取得できるかなど、本番の前の確認。dev から実際に送ると、prod と同じ LINE の送信数が減る |
+
+prod も、通知はなんでもお知らせくんの prod ではなく dev に送ります。この通知はオーナーだけが読めばよく、なんでもお知らせくんの prod はオーナー以外もいるグループに送り、dev はオーナーだけに送るためです。なんでもお知らせくんの dev が壊れていると届きませんが、未送信に残り、直った後の送信で送られます。どのなんでもお知らせくんに送るかは、Terraform が apply のときに読む SSM のパラメータ（`/app/rss-feed-notify/<環境>/notify-*`）の値で決まり、Worker のバインディングに入ります。値はリポジトリの外で書いています。値を変えても、CD を手で動かす（または apply する）まで Worker には反映されません。SSM の値の変更では CD が動かないためです。
 
 環境ごとに Worker・D1・Queue が分かれるので、購読リストも別々です。かっこの中は、Worker と D1 の名前です（Queue は、その後ろに `-check` を付けた名前）。名前の元の値は `tf/envs/<環境>/main.tf` の `name` で、CLI（`scripts/d1-api.ts`）も同じ名前で D1 を探します。
 
