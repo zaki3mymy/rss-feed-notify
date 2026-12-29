@@ -102,6 +102,8 @@ function commandFor(
 }
 
 async function add(connection: D1Connection, url: string): Promise<string> {
+	// 取得した後の時刻にすると、取得中に公開された記事が、購読を始める前の記事とみなされて通知されなくなる
+	const subscribedAt = new Date();
 	const { feed, url: finalUrl } = await fetchFeedFollowingRedirects(url);
 	const [existing] = await query(connection, {
 		sql: "SELECT id, title FROM subscriptions WHERE feed_url = ?",
@@ -119,13 +121,13 @@ async function add(connection: D1Connection, url: string): Promise<string> {
 	// 1つの batch で送るのは、途中で失敗したときに購読ごと巻き戻し、add をやり直すだけで済むようにするため。
 	// 記録の文は、購読の ID を feed_url から引く。ON CONFLICT を付けないのは、先の確認の後に同じ URL が足されていたら、
 	// 既存の購読に記録せず、UNIQUE の違反で全体を失敗させるため
-	const entries = publishedEntries(feed.entries, new Date());
+	const entries = publishedEntries(feed.entries, subscribedAt);
 	const [inserted] = await batch(connection, [
 		{
 			sql: `INSERT INTO subscriptions (feed_url, title, initialized_at)
 				VALUES (?, NULLIF(?, ''), ?)
 				RETURNING id`,
-			params: [finalUrl, feed.title, new Date().toISOString()],
+			params: [finalUrl, feed.title, subscribedAt.toISOString()],
 		},
 		...entries.map((entry) => ({
 			sql: `INSERT OR IGNORE INTO seen_entries (subscription_id, entry_id)

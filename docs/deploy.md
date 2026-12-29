@@ -33,8 +33,8 @@ CD は、Worker・Terraform・マイグレーションなどに関係するフ�
 |---|---|
 | `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
 | `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
-| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | なんでもお知らせくん（同じ環境）の通知の API の URL |
-| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | なんでもお知らせくん（同じ環境）の API キー |
+| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | 通知の API の URL。dev・prod とも、なんでもお知らせくんの dev の値（理由は [DESIGN.md](DESIGN.md) の「環境」） |
+| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | 通知の API キー。dev・prod とも、なんでもお知らせくんの dev の値 |
 
 ## 手元からデプロイする
 
@@ -101,11 +101,19 @@ dev と prod の Worker は、トレースとログを OTLP で Grafana Cloud（
 
 1. Cron と Queue の実行：ダッシュボードの Worker の画面で、毎時5分（振り分け）と毎時20分（送信）に実行されているか、Queue からの実行がエラーになっていないかを見る
 2. 最初の確認：`npm run sub -- list --env <環境>` で、最後の確認の日時が入り、直近のエラーがないことを見る。今ある記事は `add` が `seen_entries` に記録しているので、最初の確認では、`add` の後に出た記事だけが `pending_entries` に入ります
-3. 通知のリクエスト（dry run）：新着を作るため、D1 の Console で、`seen_entries` から今もフィードに載っている記事の行を1つ消す
+3. 通知のリクエスト（dry run）：新着を作るため、D1 の Console で、`seen_entries` から今もフィードに載っている記事の行を1つ消す。購読を始める前に公開された記事は通知されないので、`initialized_at` も記事の公開日より前にする。元の値は、後で戻すので控えておく
 
    ```sql
+   SELECT initialized_at FROM subscriptions WHERE id = <ID>;
    SELECT entry_id FROM seen_entries WHERE subscription_id = <ID>;
    DELETE FROM seen_entries WHERE subscription_id = <ID> AND entry_id = '<記事の ID>';
+   UPDATE subscriptions SET initialized_at = '2000-01-01T00:00:00.000Z' WHERE id = <ID>;
    ```
 
    次の毎時5分の後に、`seen_entries` に同じ行が戻り、`pending_entries` にその記事が入ります。毎時20分の後に `pending_entries` が空になっていれば、dry run の送信に成功しています。送信に失敗したときは、`pending_entries` に残り、Cron の実行がエラーになります
+
+   確かめたら、`initialized_at` を控えた値に戻します。戻さないと、サイトが過去の話を後からフィードに載せたときに、新着として通知されます
+
+   ```sql
+   UPDATE subscriptions SET initialized_at = '<控えた値>' WHERE id = <ID>;
+   ```
