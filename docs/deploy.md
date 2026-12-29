@@ -33,8 +33,8 @@ CD は、Worker・Terraform・マイグレーションなどに関係するフ�
 |---|---|
 | `/app/rss-feed-notify/cloudflare-api-token` | Cloudflare の API トークン（権限は [SECURITY.md](SECURITY.md) の「守るもの」） |
 | `/app/rss-feed-notify/cloudflare-account-id` | Cloudflare のアカウント ID |
-| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | なんでもお知らせくん（同じ環境）の通知の API の URL |
-| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | なんでもお知らせくん（同じ環境）の API キー |
+| `/app/rss-feed-notify/<dev\|prod>/notify-endpoint` | 通知の API の URL。dev・prod とも、なんでもお知らせくんの dev の値（理由は [DESIGN.md](DESIGN.md) の「環境」） |
+| `/app/rss-feed-notify/<dev\|prod>/notify-api-key` | 通知の API キー。dev・prod とも、なんでもお知らせくんの dev の値 |
 
 ## 手元からデプロイする
 
