@@ -70,7 +70,8 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 ```
 
 - `add` はフィードを取得して読めるかを確かめ、リダイレクトをたどって最終の URL を保存します。Worker はリダイレクトをたどらないためです（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
-- `remove` は、その購読の見つけた記事と未送信も消します。同じフィードを足し直すと、初めての確認からやり直します（今ある記事は通知されません）
+- `add` は、その時点でフィードにある記事を記録します。記録した記事は通知せず、その後に出た記事を通知します
+- `remove` は、その購読の見つけた記事と未送信も消します。同じフィードを足し直すと、足し直した時点でフィードにある記事は通知されません
 - `list` の「直近のエラー」で、取得に失敗している購読や、移転したフィード（移転先が出ます）が分かります
 
 `npm run sub` と `npm run migrate` は、接続先を実行のたびに次の方法で決めます。値をファイルに保存したり、表示したりはしません。
@@ -79,10 +80,27 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 - D1 の ID：環境の D1 の名前（[DESIGN.md](DESIGN.md) の「環境」）で探す
 - 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
+## Grafana にトレースとログを送る
+
+dev と prod の Worker は、トレースとログを OTLP で Grafana Cloud（Tempo と Loki）に送ります（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）。送り先（Cloudflare の Observability の Destination）は Terraform で管理できないので、ダッシュボードで手で作ります。送り先は、Cloudflare のアカウントのほかの Workers とも共通で、アプリと環境は `service.name`（Worker の名前）で区別します。Worker は送り先を名前で指定するので（`tf/modules/rss_feed_notify/main.tf` の `observability`）、apply の前に作っておきます。
+
+1. Cloudflare のダッシュボードの Observability > Destinations で、次の2つを作る
+
+   | 名前 | 種類 | URL |
+   |---|---|---|
+   | `tf/modules/rss_feed_notify/main.tf` の `traces` の `destinations` の値 | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
+   | 同じく `logs` の `destinations` の値 | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
+
+2. どちらにも、ヘッダー `Authorization` を付ける。値は、リポジトリの外で Cloudflare のアカウントで1つ作り、SSM に置いている。パラメータの名前は、Grafana の OTLP の認証情報を管理している非公開のリポジトリの名前を含むので、ここには書かない（[SECURITY.md](SECURITY.md) の「守るもの」）。そのリポジトリの Grafana の設定の、Cloudflare 用の認証情報の出力（置いた場所）を見る。rss-feed-notify の下（`/app/rss-feed-notify/`）にある Grafana の値は使わない（前に dev 用に作ったもので、消す）。Grafana のトークンを作り直したら、ここも直す
+
+件数などは、トレースの実行ごとのスパンの属性（`rss.` で始まるもの）に載ります。振り分けた購読の数、購読ごとの確認の結果と見つけた新着の数、送った件数などです。確認のスパンには振り分けのトレースの ID（`rss.dispatch.trace_id`）も載るので、Tempo で `{ span.rss.dispatch.trace_id = "<ID>" }` と探すと、1回の振り分けの確認をまとめて見られます。`<ID>` は 32 桁です。Tempo の検索結果ではトレースの ID の先頭の 0 が省かれるので、32 桁に足りなければ、先頭を 0 で埋めます。送信のトレースは、なんでもお知らせくんのトレースとつながります。
+
+ログには、フィードの取得の失敗だけを出します（ほかの失敗は、実行のエラーとしてログに残ります）。トークンや通知の API キーなどの秘密の値は出しません。
+
 ## 動いたかを確かめる
 
 1. Cron と Queue の実行：ダッシュボードの Worker の画面で、毎時5分（振り分け）と毎時20分（送信）に実行されているか、Queue からの実行がエラーになっていないかを見る
-2. 最初の確認：D1 の Console で `SELECT * FROM subscriptions;` を流し、`last_checked_at` が入り、`last_error` が空であることを見る。最初の確認では通知を送らず、今ある記事を `seen_entries` に記録するだけです
+2. 最初の確認：`npm run sub -- list --env <環境>` で、最後の確認の日時が入り、直近のエラーがないことを見る。今ある記事は `add` が `seen_entries` に記録しているので、最初の確認では、`add` の後に出た記事だけが `pending_entries` に入ります
 3. 通知のリクエスト（dry run）：新着を作るため、D1 の Console で、`seen_entries` から今もフィードに載っている記事の行を1つ消す
 
    ```sql

@@ -2,9 +2,13 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { Miniflare, type Response as MiniflareResponse } from "miniflare";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createMockFeeds, type MockFeeds } from "./support/mock-feeds.ts";
 import { createMockNotify, type MockNotify } from "./support/mock-notify.ts";
+
+// Queue は非同期に届き、マシンの負荷が高いと1件に数秒かかることがある。振り分けを2回待つテストもあるので、
+// 既定の 5 秒では足りず、タイムアウトしたテストの残りのメッセージが次のテストの間に処理されて、そのテストまで失敗する
+vi.setConfig({ testTimeout: 30_000 });
 
 // デプロイするビルド成果物（dist/worker.js）を Miniflare で動かし、Cron の起動から Queue を経て通知までを確かめる。
 // D1 はローカルの SQLite で、Worker から外へのリクエストはすべてモックが受ける（本物のフィード・通知 API・D1 にはアクセスしない）
@@ -155,12 +159,12 @@ async function launch(dryRun: boolean): Promise<Instance> {
 }
 
 // Queue は非同期に届くので、一時停止していない購読がすべて、この振り分けの時刻で確認されるまで待つ。
-// 待つ上限はテストのタイムアウト（既定は 5 秒）より短くする。Queue の受け取りが壊れたときに、
+// 待つ上限はテストのタイムアウト（30 秒）より短くする。Queue の受け取りが壊れたときに、
 // ただのタイムアウトではなく、ここで止まったことが分かるようにするため
 async function waitUntilChecked(
 	db: D1,
 	scheduledTime: string,
-	timeoutMs = 4_000,
+	timeoutMs = 10_000,
 ): Promise<void> {
 	const checkedAt = new Date(scheduledTime).toISOString();
 	const deadline = Date.now() + timeoutMs;
@@ -465,11 +469,11 @@ test("一時停止していない購読は、件数によらずすべて確認�
 		});
 	}
 
-	// Miniflare は Queue のメッセージを1件ずつ順に届けるので、45 件だと既定の 5 秒では足りない
-	await env.dispatch("2026-12-27T00:05:00Z", 25_000);
+	// Miniflare は Queue のメッセージを1件ずつ順に届けるので、45 件だと既定の待つ上限（10 秒）では足りない
+	await env.dispatch("2026-12-27T00:05:00Z", 50_000);
 
 	expect(env.feeds.requests).toHaveLength(45);
-}, 30_000);
+}, 60_000);
 
 test("Queue に積んだ後に購読が消されたり一時停止されたりしたら、その購読は確認しない", async () => {
 	const env = await start();
@@ -549,6 +553,19 @@ test("送れる量を超えた記事は未送信に残し、次の送信で送�
 	await env.send("2026-12-27T01:20:00Z");
 	expect(env.notify.requests[1]?.body.messages).toHaveLength(2);
 	expect(await pendingIds(env.db)).toEqual([]);
+});
+
+test("トレースが無効な環境では、なんでもお知らせくんへのリクエストに traceparent を付けない", async () => {
+	// Miniflare ではトレースが動かないので、Cloudflare でトレースが無効なときと同じになる
+	const env = await start();
+	await subscribe(env.db, "/feeds/gigaviewer.xml", {
+		notified: ["giga_sample:episode:1001"],
+	});
+
+	await env.dispatch("2026-12-27T00:05:00Z");
+	await env.send("2026-12-27T00:20:00Z");
+
+	expect(env.notify.requests[0]?.traceparent).toBeNull();
 });
 
 test("dev では dry run で送り、LINE には届かないようにする", async () => {

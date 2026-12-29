@@ -48,9 +48,24 @@ resource "cloudflare_workers_script" "this" {
     },
   ]
 
-  # Cron の実行ごとのログ（console の出力とエラー）を、ダッシュボードで見られるようにする
+  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにし、OTLP で Grafana にも送る。
+  # 送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。送り先はアカウント単位の設定で、Grafana のスタックも1つなので、
+  # アプリや環境によらない共通の送り先を使う。アプリと環境は、Workers が付ける service.name（Worker の名前）で区別できる。
+  # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
+  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）。
+  # src/tracing.ts は、トレースが有効でサンプリングの率が 1（既定）の前提で、traceparent のフラグを 01 に固定している。
+  # トレースを無効にしたり head_sampling_rate を下げたりするときは、合わせて直す
   observability = {
     enabled = true
+    logs = {
+      enabled         = true
+      invocation_logs = true
+      destinations    = ["grafana-cloud-logs"]
+    }
+    traces = {
+      enabled      = true
+      destinations = ["grafana-cloud-traces"]
+    }
   }
 }
 
