@@ -13,12 +13,6 @@ module "rss_feed_notify" {
   notify_api_key  = data.aws_ssm_parameter.notify_api_key.value
   # dev と prod は同じ LINE のチャネルを使うので、dev から実際に送ると prod の送信数が減る
   notify_dry_run = true
-
-  # Grafana Cloud に送る。送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）
-  otlp_destinations = {
-    logs   = ["dev-rss-feed-notify-logs"]
-    traces = ["dev-rss-feed-notify-traces"]
-  }
 }
 
 # アカウント ID は、公開のリポジトリとログに出さないために SSM から読む（docs/SECURITY.md）

@@ -15,7 +15,7 @@
 |---|---|---|
 | なんでもお知らせくんの API キー | だれでもオーナーの LINE にメッセージを送れる。LINE の送信数を使いきられ、ほかの通知も届かなくなる | SSM（AWS Systems Manager のパラメータストア）に置き、Terraform が Worker のシークレットに入れる。Terraform の state（S3）にも残る。ログ、エラーメッセージ、リポジトリに出さない |
 | Cloudflare の API トークン | Worker、D1、Queue を書き換えられる、消される | SSM にだけ置き、Terraform は実行のたびに読む（state と plan には残らない）。権限は Workers Scripts、D1、Queues の編集だけにする |
-| Grafana Cloud に OTLP で送るためのトークン | Grafana Cloud のスタックに、だれでもトレースやログを送れる | SSM に置き、Cloudflare の Observability の送り先のヘッダーに写す。リポジトリとログに出さない |
+| Grafana Cloud に OTLP で送るためのトークン | Grafana Cloud のスタックに、だれでもトレースやログを送れる | Cloudflare のアカウントで共通の1つを、リポジトリの外で作って SSM に置き、Cloudflare の Observability の送り先のヘッダーに写す。リポジトリとログに出さない |
 | Cloudflare のアカウント ID | 単独では悪用されにくいが、攻撃の手がかりになる | SSM に置き、Terraform が読む。リポジトリとログに書かない |
 | 非公開のリポジトリの名前 | 存在や用途が知られる | コード、ドキュメント、コミット、PR に書かない |
 

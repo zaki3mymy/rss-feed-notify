@@ -82,16 +82,16 @@ AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
 
 ## Grafana にトレースとログを送る
 
-今は dev の Worker だけが、トレースとログを OTLP で Grafana Cloud（Tempo と Loki）に送ります（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）。送り先（Cloudflare の Observability の Destination）は Terraform で管理できないので、ダッシュボードで手で作ります。Worker は送り先を名前で指定するので（`tf/envs/<環境>/main.tf` の `otlp_destinations`）、apply の前に作っておきます。
+dev と prod の Worker は、トレースとログを OTLP で Grafana Cloud（Tempo と Loki）に送ります（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）。送り先（Cloudflare の Observability の Destination）は Terraform で管理できないので、ダッシュボードで手で作ります。送り先は、Cloudflare のアカウントのほかの Workers とも共通で、アプリと環境は `service.name`（Worker の名前）で区別します。Worker は送り先を名前で指定するので（`tf/modules/rss_feed_notify/main.tf` の `observability`）、apply の前に作っておきます。
 
 1. Cloudflare のダッシュボードの Observability > Destinations で、次の2つを作る
 
    | 名前 | 種類 | URL |
    |---|---|---|
-   | `tf/envs/<環境>/main.tf` の `otlp_destinations.traces` の値 | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
-   | 同じく `otlp_destinations.logs` の値 | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
+   | `tf/modules/rss_feed_notify/main.tf` の `traces` の `destinations` の値 | Traces | Grafana Cloud のスタックの OTLP のエンドポイントに `/v1/traces` を付けたもの |
+   | 同じく `logs` の `destinations` の値 | Logs | 同じエンドポイントに `/v1/logs` を付けたもの |
 
-2. どちらにも、ヘッダー `Authorization` を付ける。値は SSM の `/app/rss-feed-notify/<環境>/grafana-otlp-auth` にある（リポジトリの外で作っている）。Grafana のトークンを作り直したら、ここも直す
+2. どちらにも、ヘッダー `Authorization` を付ける。値は、リポジトリの外で Cloudflare のアカウントで1つ作り、SSM に置いている。パラメータの名前は、Grafana の OTLP の認証情報を管理している非公開のリポジトリの名前を含むので、ここには書かない（[SECURITY.md](SECURITY.md) の「守るもの」）。そのリポジトリの Grafana の設定の、Cloudflare 用の認証情報の出力（置いた場所）を見る。rss-feed-notify の下（`/app/rss-feed-notify/`）にある Grafana の値は使わない（前に dev 用に作ったもので、消す）。Grafana のトークンを作り直したら、ここも直す
 
 件数などは、トレースの実行ごとのスパンの属性（`rss.` で始まるもの）に載ります。振り分けた購読の数、購読ごとの確認の結果と見つけた新着の数、送った件数などです。確認のスパンには振り分けのトレースの ID（`rss.dispatch.trace_id`）も載るので、Tempo で `{ span.rss.dispatch.trace_id = "<ID>" }` と探すと、1回の振り分けの確認をまとめて見られます。`<ID>` は 32 桁です。Tempo の検索結果ではトレースの ID の先頭の 0 が省かれるので、32 桁に足りなければ、先頭を 0 で埋めます。送信のトレースは、なんでもお知らせくんのトレースとつながります。
 
