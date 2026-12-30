@@ -385,10 +385,10 @@ describe("check", () => {
 		]);
 	});
 
-	test("待つ間に毎時の確認が重なり、最後の確認の日時がもっと後になっても、終わったとみなす", async () => {
+	test("待つ間に毎時の確認が重なり、最後の確認の日時が積んだ時刻より前になっても、終わったとみなす", async () => {
 		const id = insert("https://a.example.com/feed");
 		workerRecords(
-			(scheduled) => new Date(Date.parse(scheduled) + 1_000).toISOString(),
+			(scheduled) => new Date(Date.parse(scheduled) - 2_000).toISOString(),
 			null,
 		);
 

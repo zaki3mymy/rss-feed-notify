@@ -210,12 +210,11 @@ async function check(
 			`一時停止中です: [${id}] ${row.title ?? ""}\n${INDENT}resume で再開してから確認してください`,
 		);
 	}
-	const scheduledTime = new Date().toISOString();
 	await pushCheck(connection, environment, {
 		subscriptionId: id,
-		scheduledTime,
+		scheduledTime: new Date().toISOString(),
 	});
-	const checked = await waitForCheck(connection, id, scheduledTime);
+	const checked = await waitForCheck(connection, row);
 	if (checked.last_error !== null) {
 		throw new Error(`確認に失敗しました\n${formatRow(checked).trimEnd()}`);
 	}
@@ -224,8 +223,7 @@ async function check(
 
 async function waitForCheck(
 	connection: D1Connection,
-	id: number,
-	scheduledTime: string,
+	before: Row,
 ): Promise<Row> {
 	// テストで、待ち時間を短くするため
 	const timeoutMs =
@@ -233,10 +231,10 @@ async function waitForCheck(
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		await sleep(CHECK_POLL_INTERVAL_MS);
-		const row = await findRow(connection, id);
-		// Worker は、メッセージの scheduledTime を最後の確認の日時に書く。一致だけを見ないのは、待つ間に毎時の確認が
-		// 重なると、それより後の日時に書き換わるため
-		if (row.last_checked_at !== null && row.last_checked_at >= scheduledTime) {
+		const row = await findRow(connection, before.id);
+		// 積んだ時刻とは比べない。毎時の確認は Cron の予定の時刻（毎時5分ちょうど）を書くので、直後に重なると、
+		// 積んだ時刻より前の日時に書き換わり、終わったことに気づけないため
+		if (row.last_checked_at !== before.last_checked_at) {
 			return row;
 		}
 	}
