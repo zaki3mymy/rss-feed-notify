@@ -59,7 +59,7 @@ AWS_PROFILE=<プロファイル> npm run migrate -- --env <dev|prod>
 
 ## 購読を管理する
 
-`npm run sub` で、購読を追加・一覧・削除・一時停止・再開します。どの環境を操作するかは `--env` で必ず指定します（既定値はありません）。
+`npm run sub` で、購読を追加・一覧・削除・一時停止・再開し、すぐに確認させます。どの環境を操作するかは `--env` で必ず指定します（既定値はありません）。
 
 ```sh
 AWS_PROFILE=<プロファイル> npm run sub -- add <フィードの URL> --env dev
@@ -67,17 +67,19 @@ AWS_PROFILE=<プロファイル> npm run sub -- list --env dev
 AWS_PROFILE=<プロファイル> npm run sub -- remove <ID> --env dev
 AWS_PROFILE=<プロファイル> npm run sub -- pause <ID> --env dev
 AWS_PROFILE=<プロファイル> npm run sub -- resume <ID> --env dev
+AWS_PROFILE=<プロファイル> npm run sub -- check <ID> --env dev
 ```
 
 - `add` はフィードを取得して読めるかを確かめ、リダイレクトをたどって最終の URL を保存します。Worker はリダイレクトをたどらないためです（[DESIGN.md](DESIGN.md) の「決めたことと、採らなかった方法」）
 - `add` は、その時点でフィードにある記事を記録します。記録した記事は通知せず、その後に出た記事を通知します
 - `remove` は、その購読の見つけた記事と未送信も消します。同じフィードを足し直すと、足し直した時点でフィードにある記事は通知されません
 - `list` の「直近のエラー」で、取得に失敗している購読や、移転したフィード（移転先が出ます）が分かります
+- `check` は、毎時5分を待たずに、Worker に1件だけ確認させ、終わるのを最大60秒待って結果を表示します。デプロイの後や、取得のエラーを直した後に使います。見つけた新着は、いつもどおり次の毎時20分に通知されます
 
 `npm run sub` と `npm run migrate` は、接続先を実行のたびに次の方法で決めます。値をファイルに保存したり、表示したりはしません。
 
 - Cloudflare の API トークンとアカウント ID：SSM（「前提」の表）から、手元の `aws` コマンドで読む
-- D1 の ID：環境の D1 の名前（[DESIGN.md](DESIGN.md) の「環境」）で探す
+- D1 と Queue の ID：環境の D1 と Queue の名前（[DESIGN.md](DESIGN.md) の「環境」）で探す
 - 環境変数（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）があれば、そちらを使う。D1 の ID は環境ごとに違うので、環境変数では受けず、必ず `--env` の名前で探す
 
 ## Grafana にトレースとログを送る

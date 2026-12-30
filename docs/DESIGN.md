@@ -7,6 +7,7 @@
 ```mermaid
 flowchart LR
   cli[CLI<br>npm run sub・migrate] -->|D1 の REST API| d1[(D1<br>購読・既読の記録)]
+  cli -->|Queue の REST API<br>sub check| queue
   dispatch[Cron<br>毎時5分] -->|購読を1件ずつ積む| queue[[Queue]]
   queue -->|1件ずつ| worker[Worker]
   worker -->|Service Binding| fetcher[取得用の Worker<br>東京の近く] -->|GET| feeds[各サイトのフィード]
@@ -21,7 +22,7 @@ flowchart LR
 | 取得用の Worker（`src/feed-fetcher.ts`） | 渡された URL のフィードを取得し、応答をそのまま返す。東京に近い場所で動く |
 | Queue（Cloudflare Queues） | 確認する購読を1件ずつ Worker に渡す |
 | D1 | 購読リスト（`subscriptions`）、見つけた記事（`seen_entries`）、まだ送っていない新着（`pending_entries`）を持つ |
-| CLI（`npm run sub`） | オーナーが購読を追加・一覧・削除・一時停止する |
+| CLI（`npm run sub`） | オーナーが購読を追加・一覧・削除・一時停止し、すぐに確認させる |
 | マイグレーション（`npm run migrate`） | テーブルを作り、変える。CD が Terraform の apply の後に動かす |
 | なんでもお知らせくん | 別のリポジトリのサービス。受け取ったメッセージを、URL で指定した宛先（prod では Slack）に送る |
 
@@ -74,6 +75,7 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 | 新着を1通にまとめる | 記事ごとに送る：LINE の送信数を使いきる（LINE に送っていたときに決めた。Slack にした後も変えていない） |
 | 購読を1件ずつ Queue に積み、1回の実行では1件だけ確認する | 1回の実行ですべての購読を確認する：Workers の無料プランは、1回の実行の CPU 時間が 10 ms まで。dev で測ると、購読1件でも 5〜16 ms、5件では 9回のうち3回が 10 ms を超えた（2026-12-28）。購読が増えると、毎回上限を超えて実行が打ち切られる。有料プラン（月 $5）：無料の範囲で動かすことを優先した（[PRODUCT.md](PRODUCT.md) の「大事にすること」の 4）。ただし、1件でも 10 ms を超えることがあるので、上限を超えて打ち切られていないかを見続ける |
 | 送信は、毎時20分の別の Cron でまとめて行う | フィードごとに送る：週1回更新の作品を 40 件購読すると、月 170 通ほどになり、LINE の送信数（月 200 通）を使いきる（LINE に送っていたときに決めた。Slack にした後も変えていない）。次の振り分けの最初に送る：Cron は1つで済むが、遅れが最大2時間に延びる |
+| すぐに確認したいときは、CLI の `check` で Queue に1件積む | dev の Cron の間隔を短くする：使わない間も各サイトへのアクセスが増える。環境ごとに Cron の式が分かれ、dev の動きが prod と変わる |
 | CLI の `add` が、購読を足すときに今ある記事を記録する | Worker の最初の確認で記録する：足してから最初の確認まで（最大1時間）に出た記事も「今ある記事」として記録され、通知されない（[PRODUCT.md](PRODUCT.md) の「大事にすること」の 1 に反する） |
 | 購読を始めた日時より前に公開された記事は、見つけた記事として記録するだけで、通知しない | 記録にない記事をすべて通知する：サイトが過去の話を後からフィードに載せることがあり、2年前の話が新着として届いた（2026-12-29）。公開から一定の日数を過ぎた記事を通知しない：一時停止や取得の失敗が長引いた間の記事を取りこぼす（[PRODUCT.md](PRODUCT.md) の「大事にすること」の 1 に反する）。採った方法でも、購読を始める直前に公開され、始めた後にフィードに載った記事は通知されないが、起きるのは購読を始めた直後だけなので受け入れる |
 | トレースとログを OTLP で Grafana Cloud に送る。送り先とトークンは、Cloudflare のアカウントで共通のものを使い、アプリと環境は `service.name`（Worker の名前）で区別する。送り先（Cloudflare の Observability の Destination）はダッシュボードで手で作る | 送らない：なんでもお知らせくんと同じ場所で、動きや失敗の理由を追えない。アプリや環境ごとに送り先とトークンを分ける：送り先は Cloudflare のアカウント単位の設定で、Grafana のスタックも1つなので、分けても得るものが小さい。分けると、アプリを足すたびに送り先を手で作ることになる。送り先を Terraform で管理する：Cloudflare の provider にリソースがない。メトリクスを送る：Workers は OpenTelemetry でメトリクスを送れない |
@@ -92,7 +94,7 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 
 prod の URL には、必ず宛先（`/notify/rss` の `rss`）を付けます。付けないと、なんでもお知らせくんの prod の既定の宛先である、オーナー以外もいる LINE のグループに届くためです。宛先は、なんでもお知らせくんの CLI（`oshirase dest`）で管理します。宛先が登録されていないときや、なんでもお知らせくんが壊れているときは届きませんが、未送信に残り、直った後の送信で送られます。どのなんでもお知らせくんの、どの宛先に送るかは、Terraform が apply のときに読む SSM のパラメータ（`/app/rss-feed-notify/<環境>/notify-*`）の値で決まり、Worker のバインディングに入ります。値はリポジトリの外で書いています。値を変えても、CD を手で動かす（または apply する）まで Worker には反映されません。SSM の値の変更では CD が動かないためです。
 
-環境ごとに Worker・D1・Queue が分かれるので、購読リストも別々です。かっこの中は、Worker と D1 の名前です（Queue は、その後ろに `-check` を付けた名前、取得用の Worker は `-feed-fetcher` を付けた名前）。名前の元の値は `tf/envs/<環境>/main.tf` の `name` で、CLI（`scripts/d1-api.ts`）も同じ名前で D1 を探します。
+環境ごとに Worker・D1・Queue が分かれるので、購読リストも別々です。かっこの中は、Worker と D1 の名前です（Queue は、その後ろに `-check` を付けた名前、取得用の Worker は `-feed-fetcher` を付けた名前）。名前の元の値は `tf/envs/<環境>/main.tf` の `name` で、CLI（`scripts/cloudflare-api.ts`）も同じ名前で D1 と Queue を探します。
 
 ## テスト
 

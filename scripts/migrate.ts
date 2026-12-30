@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { describeError } from "../src/describe-error.ts";
 import { isUsageError } from "./cli-args.ts";
+import { parseEnvironment } from "./cloudflare-api.ts";
 import {
 	batch,
 	type D1Connection,
-	parseEnvironment,
 	query,
 	resolveConnection,
 } from "./d1-api.ts";

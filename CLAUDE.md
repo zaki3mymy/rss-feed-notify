@@ -27,7 +27,7 @@
 | `npm test` | テストを動かす。Worker のビルド成果物を Miniflare で動かす E2E も含む（外部にはアクセスしない） |
 | `npm run build` | 2つの Worker を `dist/worker.js` と `dist/feed-fetcher.js` にビルドする |
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
-| `npm run sub -- <add\|list\|remove\|pause\|resume> --env <dev\|prod>` | 購読を管理する（[docs/deploy.md](docs/deploy.md) の「購読を管理する」）。AWS の認証（`AWS_PROFILE` など）が要る |
+| `npm run sub -- <add\|list\|remove\|pause\|resume\|check> --env <dev\|prod>` | 購読を管理する（[docs/deploy.md](docs/deploy.md) の「購読を管理する」）。AWS の認証（`AWS_PROFILE` など）が要る |
 | `npm run migrate -- --env <dev\|prod>` | `migrations/` の SQL のうち、まだ適用していないものを D1 に適用する。CD が apply の後に動かす |
 | `npm run mock-feeds` | テスト用のフィードを返すモックを localhost で動かす（ポートは `-- --port <番号>` で変える）。外部にアクセスせずに `npm run feed` を試せる |
 | `terraform -chdir=tf/envs/<dev\|prod> init -backend=false` | dev と prod の両方で、`.tf` をコミットする前や、`pre-commit run --all-files` の前に1回だけ動かす。pre-commit の `terraform validate` が使うプロバイダーとモジュールを取得する。AWS の認証は要らない |
