@@ -341,6 +341,109 @@ describe("pause と resume", () => {
 	});
 });
 
+describe("check", () => {
+	// Worker の代わりに、確認した結果を D1 に書く
+	function workerRecords(
+		checkedAt: (scheduled: string) => string,
+		error: string | null,
+	): void {
+		api.onQueued = (message) => {
+			api.db
+				.prepare(
+					"UPDATE subscriptions SET last_checked_at = ?, last_error = ? WHERE id = ?",
+				)
+				.run(checkedAt(message.scheduledTime), error, message.subscriptionId);
+		};
+	}
+
+	test("購読の確認を Queue に1件積み、終わるのを待って、結果を表示する", async () => {
+		insert("https://a.example.com/feed", { title: "作品A" });
+		const id = insert("https://b.example.com/feed", {
+			title: "作品B",
+			lastCheckedAt: "2026-12-27T00:05:00.000Z",
+			lastError: "前のエラー",
+		});
+		workerRecords((scheduled) => scheduled, null);
+
+		const result = await sub(["check", String(id), "--env", "dev"]);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: expect.stringMatching(
+				/^確認しました\n\[2\] 作品B\n {4}https:\/\/b\.example\.com\/feed\n {4}最後の確認: \d{4}-\d{2}-\d{2} \d{2}:\d{2}\n$/,
+			),
+		});
+		expect(api.queued).toEqual([
+			{
+				body: {
+					subscriptionId: id,
+					scheduledTime: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+				},
+				content_type: "json",
+			},
+		]);
+	});
+
+	test("待つ間に毎時の確認が重なり、最後の確認の日時がもっと後になっても、終わったとみなす", async () => {
+		const id = insert("https://a.example.com/feed");
+		workerRecords(
+			(scheduled) => new Date(Date.parse(scheduled) + 1_000).toISOString(),
+			null,
+		);
+
+		const result = await sub(["check", String(id), "--env", "dev"]);
+
+		expect(result.code).toBe(0);
+	});
+
+	test("Worker がフィードを取得できなければ、そのエラーを表示して失敗する", async () => {
+		const id = insert("https://a.example.com/feed", { title: "作品A" });
+		workerRecords(
+			(scheduled) => scheduled,
+			"取得できません（ステータスコード 403）",
+		);
+
+		const result = await sub(["check", String(id), "--env", "dev"]);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("確認に失敗しました");
+		expect(result.stderr).toContain(
+			"直近のエラー: 取得できません（ステータスコード 403）",
+		);
+	});
+
+	test("前の確認の結果は、今回の結果として表示しない。待っても終わらなければ失敗する", async () => {
+		const id = insert("https://a.example.com/feed", {
+			lastCheckedAt: "2026-12-27T00:05:00.000Z",
+		});
+
+		const result = await sub(["check", String(id), "--env", "dev"], {
+			CLOUDFLARE_API_TOKEN: API_TOKEN,
+			CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+			CLOUDFLARE_API_BASE_URL: d1.url,
+			CHECK_TIMEOUT_MS: "100",
+		});
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("確認が終わりませんでした");
+		expect(api.queued).toHaveLength(1);
+	});
+
+	test("ない ID か、一時停止中の購読なら、Queue に積まずに失敗する", async () => {
+		const id = insert("https://a.example.com/feed", { paused: true });
+
+		const missing = await sub(["check", "99", "--env", "dev"]);
+		const paused = await sub(["check", String(id), "--env", "dev"]);
+
+		expect(missing.code).toBe(1);
+		expect(missing.stderr).toContain("ID 99 の購読はありません");
+		expect(paused.code).toBe(1);
+		expect(paused.stderr).toContain("一時停止中です");
+		expect(api.queued).toEqual([]);
+	});
+});
+
 describe("環境の選び方と使い方", () => {
 	test("--env がなければ、何もせずに使い方を表示して終わる（prod を誤って操作しないよう、既定値を置かない）", async () => {
 		const result = await sub(["list"]);

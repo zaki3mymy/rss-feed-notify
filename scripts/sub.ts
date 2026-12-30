@@ -1,20 +1,22 @@
-// 購読を追加・一覧・削除・一時停止・再開する（npm run sub -- <サブコマンド> --env <dev|prod>）。
-// D1 の REST API を呼ぶ。接続先は --env で決める（scripts/d1-api.ts の resolveConnection）
+// 購読を追加・一覧・削除・一時停止・再開し、すぐに確認させる（npm run sub -- <サブコマンド> --env <dev|prod>）。
+// Cloudflare の REST API を呼ぶ。接続先は --env で決める（scripts/d1-api.ts の resolveConnection）
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { describeError } from "../src/describe-error.ts";
 import type { FeedEntry } from "../src/feed.ts";
 import { fetchFeedFollowingRedirects } from "../src/fetch-feed.ts";
 import { publishedEntries } from "../src/new-entries.ts";
 import { isUsageError, UsageError } from "./cli-args.ts";
+import { type Environment, parseEnvironment } from "./cloudflare-api.ts";
 import {
 	batch,
 	type D1Connection,
-	parseEnvironment,
 	query,
 	resolveConnection,
 } from "./d1-api.ts";
 import { formatDate } from "./format-date.ts";
+import { pushCheck } from "./queue-api.ts";
 
 type Row = {
 	id: number;
@@ -30,11 +32,18 @@ const USAGE = `使い方:
   npm run sub -- list --env <dev|prod>
   npm run sub -- remove <ID> --env <dev|prod>
   npm run sub -- pause <ID> --env <dev|prod>
-  npm run sub -- resume <ID> --env <dev|prod>`;
+  npm run sub -- resume <ID> --env <dev|prod>
+  npm run sub -- check <ID> --env <dev|prod>`;
 
 const INDENT = "    ";
 
 const NO_TITLE = "（作品名はまだありません）";
+
+const COLUMNS = "id, feed_url, title, paused, last_checked_at, last_error";
+
+const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
+
+const CHECK_POLL_INTERVAL_MS = 1_000;
 
 process.exitCode = await main(process.argv.slice(2));
 
@@ -54,7 +63,7 @@ async function main(args: string[]): Promise<number> {
 		}
 		const environment = parseEnvironment(values.env);
 		process.stdout.write(
-			await run(await resolveConnection(environment, process.env)),
+			await run(await resolveConnection(environment, process.env), environment),
 		);
 		return 0;
 	} catch (error) {
@@ -70,7 +79,7 @@ async function main(args: string[]): Promise<number> {
 function commandFor(
 	command: string | undefined,
 	argument: string | undefined,
-): (connection: D1Connection) => Promise<string> {
+): (connection: D1Connection, environment: Environment) => Promise<string> {
 	switch (command) {
 		case "add": {
 			if (argument === undefined) {
@@ -91,6 +100,10 @@ function commandFor(
 		case "resume": {
 			const id = parseId(argument);
 			return (connection) => setPaused(connection, id, false);
+		}
+		case "check": {
+			const id = parseId(argument);
+			return (connection, environment) => check(connection, environment, id);
 		}
 		default:
 			throw new UsageError(
@@ -148,7 +161,7 @@ async function add(connection: D1Connection, url: string): Promise<string> {
 
 async function list(connection: D1Connection): Promise<string> {
 	const rows = (await query(connection, {
-		sql: "SELECT id, feed_url, title, paused, last_checked_at, last_error FROM subscriptions ORDER BY id",
+		sql: `SELECT ${COLUMNS} FROM subscriptions ORDER BY id`,
 	})) as Row[];
 	if (rows.length === 0) {
 		return "購読はありません\n";
@@ -182,6 +195,65 @@ async function setPaused(
 	}
 	const action = paused ? "一時停止しました" : "再開しました";
 	return `${action}: [${row.id}] ${row.title ?? ""}\n`;
+}
+
+// フィードの取得は、手元ではなく Worker にさせる。手元から取得できても、Worker からは拒否されることがあるため
+async function check(
+	connection: D1Connection,
+	environment: Environment,
+	id: number,
+): Promise<string> {
+	const row = await findRow(connection, id);
+	if (row.paused) {
+		// Worker は一時停止中の購読を確認しないので、積んでも終わりを待ち続けることになる
+		throw new Error(
+			`一時停止中です: [${id}] ${row.title ?? ""}\n${INDENT}resume で再開してから確認してください`,
+		);
+	}
+	const scheduledTime = new Date().toISOString();
+	await pushCheck(connection, environment, {
+		subscriptionId: id,
+		scheduledTime,
+	});
+	const checked = await waitForCheck(connection, id, scheduledTime);
+	if (checked.last_error !== null) {
+		throw new Error(`確認に失敗しました\n${formatRow(checked).trimEnd()}`);
+	}
+	return `確認しました\n${formatRow(checked)}`;
+}
+
+async function waitForCheck(
+	connection: D1Connection,
+	id: number,
+	scheduledTime: string,
+): Promise<Row> {
+	// テストで、待ち時間を短くするため
+	const timeoutMs =
+		Number(process.env.CHECK_TIMEOUT_MS) || DEFAULT_CHECK_TIMEOUT_MS;
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		await sleep(CHECK_POLL_INTERVAL_MS);
+		const row = await findRow(connection, id);
+		// Worker は、メッセージの scheduledTime を最後の確認の日時に書く。一致だけを見ないのは、待つ間に毎時の確認が
+		// 重なると、それより後の日時に書き換わるため
+		if (row.last_checked_at !== null && row.last_checked_at >= scheduledTime) {
+			return row;
+		}
+	}
+	throw new Error(
+		`${timeoutMs / 1000} 秒待ちましたが、確認が終わりませんでした。Queue には積んだので、後で終わることがあります。list で最後の確認の日時を見てください`,
+	);
+}
+
+async function findRow(connection: D1Connection, id: number): Promise<Row> {
+	const [row] = (await query(connection, {
+		sql: `SELECT ${COLUMNS} FROM subscriptions WHERE id = ?`,
+		params: [String(id)],
+	})) as Row[];
+	if (row === undefined) {
+		throw new Error(`ID ${id} の購読はありません`);
+	}
+	return row;
 }
 
 function describeRecorded(entries: FeedEntry[]): string {
