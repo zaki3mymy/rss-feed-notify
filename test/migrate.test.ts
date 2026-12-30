@@ -1,22 +1,20 @@
-import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { main } from "../scripts/migrate.ts";
 import {
 	ACCOUNT_ID,
 	API_TOKEN,
 	createMockD1Api,
 	type MockD1Api,
 } from "./support/mock-d1-api.ts";
+import {
+	type CommandResult,
+	runMain,
+	runProcess,
+} from "./support/run-command.ts";
 import { type Server, serve } from "./support/serve.ts";
-
-type CommandResult = {
-	code: number;
-	stdout: string;
-	stderr: string;
-};
 
 let api: MockD1Api;
 let server: Server;
@@ -33,21 +31,11 @@ afterEach(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-async function migrate(
+function migrate(
 	args: string[] = ["--env", "dev", dir],
-	env: Record<string, string> = connection(),
+	env: Record<string, string> = {},
 ): Promise<CommandResult> {
-	try {
-		const { stdout, stderr } = await promisify(execFile)(
-			process.execPath,
-			["scripts/migrate.ts", ...args],
-			{ encoding: "utf8", env: { PATH: process.env.PATH, ...env } },
-		);
-		return { code: 0, stdout, stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+	return runMain(main, args, { ...connection(), ...env });
 }
 
 function connection(): Record<string, string> {
@@ -90,6 +78,7 @@ function createAppliedRecord(names: string[]): void {
 test("まだ適用していないファイルを、名前の順に適用し、適用したことを記録する", async () => {
 	writeMigration("0002_b.sql", "CREATE TABLE b (id INTEGER);");
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
+	writeMigration("README.md", "SQL ではないファイル");
 
 	const result = await migrate();
 
@@ -195,7 +184,6 @@ test("D1 の API がエラーを返したら、その内容を表示して止ま
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
 
 	const result = await migrate(["--env", "dev", dir], {
-		...connection(),
 		CLOUDFLARE_API_TOKEN: "wrong-token",
 	});
 
@@ -221,7 +209,8 @@ test("--env がなければ、使い方を表示して終わる", async () => {
 	const result = await migrate([dir]);
 
 	expect(result.code).toBe(2);
-	expect(result.stderr).toContain("--env");
+	expect(result.stderr).toContain("--env に dev か prod を指定してください");
+	expect(result.stderr).toContain("使い方: npm run migrate");
 	expect(tables()).toEqual([]);
 });
 
@@ -229,7 +218,6 @@ test("D1 は --env の名前で探し、環境変数の D1_DATABASE_ID は使わ
 	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
 
 	const result = await migrate(["--env", "dev", dir], {
-		...connection(),
 		D1_DATABASE_ID: "another-environment",
 	});
 
@@ -249,4 +237,20 @@ test("ディレクトリを指定しなければ、リポジトリの migrations
 		"seen_entries",
 		"subscriptions",
 	]);
+});
+
+test("コマンドとして起動すると、引数を受け取り、適用に失敗したら終了コード 1 で終わる（CD を止めるため）", async () => {
+	writeMigration("0001_a.sql", "CREATE TABLE a (id INTEGER);");
+	writeMigration("0002_b.sql", "INSERT INTO missing (id) VALUES (1);");
+
+	const result = await runProcess(
+		"scripts/migrate.ts",
+		["--env", "dev", dir],
+		connection(),
+	);
+
+	expect(result.code).toBe(1);
+	expect(result.stdout).toBe("適用しました: 0001_a.sql\n");
+	expect(result.stderr).toContain("0002_b.sql の適用に失敗しました");
+	expect(tables()).toEqual(["a"]);
 });

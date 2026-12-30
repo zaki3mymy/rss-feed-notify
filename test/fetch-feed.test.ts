@@ -168,3 +168,27 @@ test("リダイレクトがなければ、渡した URL をそのまま返す", 
 
 	expect(result.url).toBe(`${server.url}/feeds/gigaviewer.xml`);
 });
+
+test.each([
+	[200, true],
+	[404, false],
+])(
+	"Location があっても、3xx でない応答（%d）は移転として扱わない",
+	async (status, ok) => {
+		const result = fetchFeed("https://feeds.test/feed", {
+			fetch: async () =>
+				new Response("<rss><channel><title>作品</title></channel></rss>", {
+					status,
+					headers: { location: "https://feeds.test/moved" },
+				}),
+		});
+
+		if (ok) {
+			expect((await result).title).toBe("作品");
+		} else {
+			await expect(result).rejects.toThrow(
+				"取得できません（ステータスコード 404）",
+			);
+		}
+	},
+);

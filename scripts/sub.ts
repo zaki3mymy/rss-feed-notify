@@ -43,11 +43,14 @@ const COLUMNS = "id, feed_url, title, paused, last_checked_at, last_error";
 
 const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
 
-const CHECK_POLL_INTERVAL_MS = 1_000;
+const DEFAULT_CHECK_POLL_INTERVAL_MS = 1_000;
 
-process.exitCode = await main(process.argv.slice(2));
+// テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+if (import.meta.main) {
+	process.exitCode = await main(process.argv.slice(2));
+}
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
 	try {
 		const { values, positionals } = parseArgs({
 			args,
@@ -228,9 +231,12 @@ async function waitForCheck(
 	// テストで、待ち時間を短くするため
 	const timeoutMs =
 		Number(process.env.CHECK_TIMEOUT_MS) || DEFAULT_CHECK_TIMEOUT_MS;
+	const intervalMs =
+		Number(process.env.CHECK_POLL_INTERVAL_MS) ||
+		DEFAULT_CHECK_POLL_INTERVAL_MS;
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		await sleep(CHECK_POLL_INTERVAL_MS);
+		await sleep(intervalMs);
 		const row = await findRow(connection, before.id);
 		// 積んだ時刻とは比べない。毎時の確認は Cron の予定の時刻（毎時5分ちょうど）を書くので、直後に重なると、
 		// 積んだ時刻より前の日時に書き換わり、終わったことに気づけないため

@@ -11,9 +11,12 @@ const USAGE = "使い方: npm run feed -- <URL>";
 // 「2026-11-13 12:00」と同じ表示の幅（半角 16 文字）にそろえる。全角の 5 文字は半角 10 文字分
 const NO_DATE = `公開日なし${" ".repeat(6)}`;
 
-process.exitCode = await main(process.argv.slice(2));
+// テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+if (import.meta.main) {
+	process.exitCode = await main(process.argv.slice(2));
+}
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
 	const [url] = args;
 	if (url === undefined) {
 		console.error(USAGE);

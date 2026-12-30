@@ -75,7 +75,7 @@ jobs:
       # トークンとアカウント ID は SSM から、D1 の ID は名前から、npm run migrate が手元と同じ方法で決める。
       # アカウント ID は「Prepare Terraform」でマスクしている。トークンは表示しない
       - name: Apply D1 migrations
-        run: nix develop -c npm run migrate -- --env "$TF_ENV"
+        run: npm run migrate -- --env "$TF_ENV"
 
   # prod へのデプロイが成功したら、PR のラベルから次のバージョンを決めてタグを打つ。
   # バージョンは Worker に埋め込まないので、デプロイの前に決める必要はない

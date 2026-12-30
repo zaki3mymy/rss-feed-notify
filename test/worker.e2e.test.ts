@@ -279,9 +279,11 @@ async function subscription(
 
 beforeAll(async () => {
 	await promisify(execFile)("npm", ["run", "--silent", "build"]);
-	for (const dryRun of [false, true]) {
-		instances.set(dryRun, await launch(dryRun));
-	}
+	await Promise.all(
+		[false, true].map(async (dryRun) => {
+			instances.set(dryRun, await launch(dryRun));
+		}),
+	);
 }, 60_000);
 
 afterAll(async () => {
