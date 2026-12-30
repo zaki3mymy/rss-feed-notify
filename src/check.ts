@@ -1,5 +1,5 @@
 import { describeError } from "./describe-error.ts";
-import { fetchFeed } from "./fetch-feed.ts";
+import { type Fetch, fetchFeed } from "./fetch-feed.ts";
 import { newEntries, publishedEntries, unseenEntries } from "./new-entries.ts";
 import {
 	activeSubscription,
@@ -27,6 +27,7 @@ export async function checkSubscription(
 	db: Database,
 	subscriptionId: number,
 	now: Date,
+	fetch: Fetch,
 ): Promise<CheckOutcome> {
 	const subscription = await activeSubscription(db, subscriptionId);
 	if (subscription === null) {
@@ -35,7 +36,7 @@ export async function checkSubscription(
 	let statements: Statement[];
 	let outcome: CheckOutcome;
 	try {
-		const feed = await fetchFeed(subscription.feedUrl);
+		const feed = await fetchFeed(subscription.feedUrl, { fetch });
 		const checked = recordChecked(
 			db,
 			{

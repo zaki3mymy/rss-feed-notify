@@ -9,7 +9,7 @@ flowchart LR
   cli[CLI<br>npm run sub・migrate] -->|D1 の REST API| d1[(D1<br>購読・既読の記録)]
   dispatch[Cron<br>毎時5分] -->|購読を1件ずつ積む| queue[[Queue]]
   queue -->|1件ずつ| worker[Worker]
-  worker -->|GET| feeds[各サイトのフィード]
+  worker -->|Service Binding| fetcher[取得用の Worker<br>東京の近く] -->|GET| feeds[各サイトのフィード]
   worker <-->|読み書き| d1
   send[Cron<br>毎時20分] --> worker
   worker -->|POST /notify/rss| oshirase[なんでもお知らせくん] --> slack[Slack]
@@ -18,6 +18,7 @@ flowchart LR
 | 部品 | 役割 |
 |---|---|
 | Worker（Cloudflare Workers） | 毎時5分に購読を Queue に積み、Queue から受け取った購読のフィードを確認し、毎時20分に新着を通知する。1つの Worker で、起動のしかたによって役割を分ける |
+| 取得用の Worker（`src/feed-fetcher.ts`） | 渡された URL のフィードを取得し、応答をそのまま返す。東京に近い場所で動く |
 | Queue（Cloudflare Queues） | 確認する購読を1件ずつ Worker に渡す |
 | D1 | 購読リスト（`subscriptions`）、見つけた記事（`seen_entries`）、まだ送っていない新着（`pending_entries`）を持つ |
 | CLI（`npm run sub`） | オーナーが購読を追加・一覧・削除・一時停止する |
@@ -79,6 +80,7 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 | トレースはどの環境でも有効にし、件数などはスパンの属性に載せる。ログは失敗だけにする | 件数をログにも出す：同じ情報を2か所に出すことになる。トレースを有効にしても、CPU 時間はほとんど増えなかった（dev で測った。2026-12-28） |
 | なんでもお知らせくんへのリクエストに、送信のスパンから作った `traceparent` を付ける。フラグは `01`（記録する）に固定する | 付けない：Workers は外へのリクエストに `traceparent` を自動では付けず、なんでもお知らせくんのトレースとつながらない。スパンの `traceFlags` を使う：Workers の `traceFlags` はサンプリングされたかを表さない（Cloudflare のドキュメント）。Cron の起動では `0` になり（workerd のソース）、`0` を付けると受け取った側も記録しない。トレースを有効にし、サンプリングの率を既定の 1（すべて記録）にしている前提で、`01` で実際と合う。トレースを無効にしたり率を下げたりすると、保存されない親を指す値が付き続けるので、そのときは合わせて直す。`fetch` のスパンを親にする：なんでもお知らせくんのトレースは `fetch` の下に付くのが本来の形だが、`fetch` のスパンの ID を取得する API がないので、`fetch` と兄弟になる。送信を自前のスパンで囲んでも、その下で兄弟になるだけで変わらない。Grafana のダッシュボード「お知らせ監視」は、兄弟の `fetch` も呼び出し側として拾う。Cloudflare は、外部のサービスにトレースを自動で引き継ぐ機能を開発中としている（[既知の制限](https://developers.cloudflare.com/workers/observability/traces/known-limitations/)。2026-12-29 に確認）。対応したら、自分で `traceparent` を付ける処理を消す |
 | 振り分けのトレースの ID を Queue のメッセージに入れ、確認のスパンの属性に載せる | 1つのトレースにまとめる：Workers は Queue を通したトレースを引き継がない。スパンのリンク（`addLink`）を作る：ランタイム（workerd）にはあるが、Cloudflare のドキュメントに載っておらず、変わるおそれがある。ドキュメントに載ったら、置き換えを検討する |
+| フィードの取得だけを別の Worker に分け、Placement Hints で東京に近い場所で動かす | 分けない：Queue から起動した処理は米国で動き（2026-12-29 に、トレースで確かめた）、海外からのアクセスを拒否するサイトが 403 を返す。東京に近い場所からは取得できた。Placement は `fetch()` の起動にだけ効き、Cron の起動には効かない（[Cloudflare のドキュメント](https://developers.cloudflare.com/workers/configuration/placement/)）。同じ Worker が自分自身の `fetch()` を呼ぶ：デプロイするものは1つで済むが、なぜ自分を呼ぶのかが分かりにくい。すべてを日本で動かすために AWS に移す：実行環境とデータベースをほぼ作り直すことになる。振り分け・確認・送信も別の Worker に分ける：起動は今も別々で、同じテーブルを使うので、分けても得るものが小さい |
 | Worker はフィードのリダイレクトをたどらず、移転先を含むエラーにする。CLI で購読を追加するときは、リダイレクトをたどって最終の URL を保存する | たどる：リダイレクトの先へのリクエストも、1回の実行の外へのリクエスト（無料プランで 50 回まで）に数えられ、1件の取得に使う回数が決まらなくなる。移転したフィードは、CLI の一覧で直近のエラー（移転先を含む）を見て、購読の URL を直す |
 
 ## 環境
@@ -90,7 +92,7 @@ Cron の式は `worker.json` の1か所に置き、Worker、Terraform、テス�
 
 prod の URL には、必ず宛先（`/notify/rss` の `rss`）を付けます。付けないと、なんでもお知らせくんの prod の既定の宛先である、オーナー以外もいる LINE のグループに届くためです。宛先は、なんでもお知らせくんの CLI（`oshirase dest`）で管理します。宛先が登録されていないときや、なんでもお知らせくんが壊れているときは届きませんが、未送信に残り、直った後の送信で送られます。どのなんでもお知らせくんの、どの宛先に送るかは、Terraform が apply のときに読む SSM のパラメータ（`/app/rss-feed-notify/<環境>/notify-*`）の値で決まり、Worker のバインディングに入ります。値はリポジトリの外で書いています。値を変えても、CD を手で動かす（または apply する）まで Worker には反映されません。SSM の値の変更では CD が動かないためです。
 
-環境ごとに Worker・D1・Queue が分かれるので、購読リストも別々です。かっこの中は、Worker と D1 の名前です（Queue は、その後ろに `-check` を付けた名前）。名前の元の値は `tf/envs/<環境>/main.tf` の `name` で、CLI（`scripts/d1-api.ts`）も同じ名前で D1 を探します。
+環境ごとに Worker・D1・Queue が分かれるので、購読リストも別々です。かっこの中は、Worker と D1 の名前です（Queue は、その後ろに `-check` を付けた名前、取得用の Worker は `-feed-fetcher` を付けた名前）。名前の元の値は `tf/envs/<環境>/main.tf` の `name` で、CLI（`scripts/d1-api.ts`）も同じ名前で D1 を探します。
 
 ## テスト
 

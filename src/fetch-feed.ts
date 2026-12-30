@@ -1,7 +1,11 @@
 import { type Feed, FeedParseError, parseFeed } from "./feed.ts";
 
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
 export type FetchFeedOptions = {
 	timeoutMs?: number;
+	// Worker では、東京で動く取得用の Worker に取得させる（src/feed-fetcher.ts）
+	fetch?: Fetch;
 };
 
 type Downloaded = {
@@ -29,18 +33,24 @@ export class FeedFetchError extends Error {
 // 取得できなければ FeedFetchError を、フィードとして読めなければ FeedParseError を投げる
 export async function fetchFeed(
 	url: string,
-	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
+	{
+		timeoutMs = DEFAULT_TIMEOUT_MS,
+		fetch = globalThis.fetch,
+	}: FetchFeedOptions = {},
 ): Promise<Feed> {
-	return parse(await download(url, timeoutMs, "manual"));
+	return parse(await download(url, timeoutMs, "manual", fetch));
 }
 
 // 購読を追加するときに使う。リダイレクトをたどり、最終の URL も返す。
 // 最終の URL を保存しておけば、Worker はリダイレクトをたどらずに取得できる（docs/DESIGN.md）
 export async function fetchFeedFollowingRedirects(
 	url: string,
-	{ timeoutMs = DEFAULT_TIMEOUT_MS }: FetchFeedOptions = {},
+	{
+		timeoutMs = DEFAULT_TIMEOUT_MS,
+		fetch = globalThis.fetch,
+	}: FetchFeedOptions = {},
 ): Promise<{ feed: Feed; url: string }> {
-	const downloaded = await download(url, timeoutMs, "follow");
+	const downloaded = await download(url, timeoutMs, "follow", fetch);
 	return { feed: parse(downloaded), url: downloaded.url };
 }
 
@@ -61,6 +71,7 @@ async function download(
 	url: string,
 	timeoutMs: number,
 	redirect: "manual" | "follow",
+	fetch: Fetch,
 ): Promise<Downloaded> {
 	let response: Response;
 	let body: string;

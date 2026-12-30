@@ -9,8 +9,8 @@ variable "account_id" {
   sensitive   = true
 }
 
-variable "script_path" {
-  description = "npm run build で作った Worker のファイル（dist/worker.js）のパス"
+variable "dist_dir" {
+  description = "npm run build の出力先（worker.js と feed-fetcher.js がある）"
   type        = string
 }
 

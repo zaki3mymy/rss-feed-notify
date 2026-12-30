@@ -63,6 +63,7 @@ function setup() {
 				queued.push(...messages.map((m) => m.body));
 			},
 		},
+		FEED_FETCHER: { fetch },
 		NOTIFY_ENDPOINT: `${notifyServer.url}/notify`,
 		NOTIFY_API_KEY: "key",
 		NOTIFY_DRY_RUN: "true",

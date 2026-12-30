@@ -11,7 +11,7 @@
 		"mock-feeds": "node scripts/mock-feeds.ts",
 		"migrate": "node scripts/migrate.ts",
 		"sub": "node scripts/sub.ts",
-		"build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --target=es2024 --outfile=dist/worker.js"
+		"build": "esbuild src/worker.ts src/feed-fetcher.ts --bundle --format=esm --platform=neutral --target=es2024 --outdir=dist"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
