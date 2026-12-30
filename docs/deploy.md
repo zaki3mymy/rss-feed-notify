@@ -45,7 +45,7 @@ terraform -chdir=tf/envs/<dev|prod> plan
 terraform -chdir=tf/envs/<dev|prod> apply
 ```
 
-Terraform は `dist/worker.js` を上げます。`npm run build` を忘れると、古いビルドが上がるか、ファイルがなくて plan が失敗します。
+Terraform は `dist/` の `worker.js` と `feed-fetcher.js` を上げます。`npm run build` を忘れると、古いビルドが上がるか、ファイルがなくて plan が失敗します。
 
 dev の Worker は、なんでもお知らせくんの dry run で送るので、どこにも届きません（[DESIGN.md](DESIGN.md) の「環境」）。
 

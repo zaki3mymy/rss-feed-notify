@@ -10,7 +10,7 @@ import { createMockNotify, type MockNotify } from "./support/mock-notify.ts";
 // 既定の 5 秒では足りず、タイムアウトしたテストの残りのメッセージが次のテストの間に処理されて、そのテストまで失敗する
 vi.setConfig({ testTimeout: 30_000 });
 
-// デプロイするビルド成果物（dist/worker.js）を Miniflare で動かし、Cron の起動から Queue を経て通知までを確かめる。
+// デプロイするビルド成果物（dist/ の2つの Worker）を Miniflare で動かし、Cron の起動から Queue を経て通知までを確かめる。
 // D1 はローカルの SQLite で、Worker から外へのリクエストはすべてモックが受ける（本物のフィード・通知 API・D1 にはアクセスしない）
 
 type Env = {
@@ -77,6 +77,21 @@ async function start({ dryRun = false } = {}): Promise<Env> {
 
 async function launch(dryRun: boolean): Promise<Instance> {
 	const mocks = { feeds: createMockFeeds(), notify: createMockNotify() };
+	// Worker ごとに、アクセスしてよい相手だけにつなぐ。フィードを取得用の Worker を通さずに取得したら、失敗して気づけるように
+	const outbound = (allowedHost: "feeds.test" | "notify.test") => ({
+		type: "fetcher" as const,
+		// Miniflare の Request・Response の型は、Node の型と定義が少し違う（実体はどちらも undici）。
+		// モックは Node の型で書いているので、ここで型だけを合わせる
+		handler: async (request: unknown) => {
+			const req = request as Request;
+			const { host } = new URL(req.url);
+			if (host !== allowedHost) {
+				throw new Error(`この Worker からはアクセスしないはずです: ${host}`);
+			}
+			const mock = host === "notify.test" ? mocks.notify : mocks.feeds;
+			return (await mock.handle(req)) as unknown as MiniflareResponse;
+		},
+	});
 	const mf = new Miniflare({
 		workers: [
 			{
@@ -95,6 +110,7 @@ async function launch(dryRun: boolean): Promise<Instance> {
 					env: {
 						DB: { type: "d1", id: "db" },
 						CHECK_QUEUE: { type: "queue", name: QUEUE },
+						FEED_FETCHER: { type: "worker", worker: "feed-fetcher" },
 						NOTIFY_ENDPOINT: { type: "text", value: NOTIFY_ENDPOINT },
 						NOTIFY_API_KEY: { type: "text", value: API_KEY },
 						NOTIFY_DRY_RUN: { type: "text", value: String(dryRun) },
@@ -104,21 +120,23 @@ async function launch(dryRun: boolean): Promise<Instance> {
 						{ type: "queue", name: QUEUE, maxBatchSize: 1, maxBatchTimeout: 0 },
 					],
 				},
-				dev: {
-					outboundService: {
-						type: "fetcher",
-						// Miniflare の Request・Response の型は、Node の型と定義が少し違う（実体はどちらも undici）。
-						// モックは Node の型で書いているので、ここで型だけを合わせる
-						handler: async (request) => {
-							const req = request as unknown as Request;
-							const res =
-								new URL(req.url).host === "notify.test"
-									? await mocks.notify.handle(req)
-									: await mocks.feeds.handle(req);
-							return res as unknown as MiniflareResponse;
+				dev: { outboundService: outbound("notify.test") },
+			},
+			{
+				config: {
+					name: "feed-fetcher",
+					compatibilityDate: WORKER.compatibilityDate,
+					manifest: {
+						mainModule: "feed-fetcher.js",
+						modules: {
+							"feed-fetcher.js": {
+								type: "esm",
+								contents: readFileSync("dist/feed-fetcher.js", "utf8"),
+							},
 						},
 					},
 				},
+				dev: { outboundService: outbound("feeds.test") },
 			},
 		],
 	});
@@ -637,4 +655,27 @@ test("知らない Cron の式で起動されたら、何もせずに失敗す�
 
 	expect(env.feeds.requests).toEqual([]);
 	expect(env.notify.requests).toEqual([]);
+});
+
+test("取得用の Worker を通しても、User-Agent に rss-feed-notify を付けて取得する", async () => {
+	const env = await start();
+	await subscribe(env.db, "/feeds/gigaviewer.xml");
+
+	await env.dispatch("2026-12-27T00:05:00Z");
+
+	expect(env.feeds.requests[0]?.headers.get("user-agent")).toBe(
+		"rss-feed-notify",
+	);
+});
+
+test("リダイレクトはたどらず、移転先を含むエラーを記録する", async () => {
+	const env = await start();
+	const id = await subscribe(env.db, "/redirect");
+
+	await env.dispatch("2026-12-27T00:05:00Z");
+
+	expect(env.feeds.requests).toHaveLength(1);
+	expect((await subscription(env.db, id))?.last_error).toContain(
+		`移転先 ${FEEDS}/feeds/gigaviewer.xml`,
+	);
 });

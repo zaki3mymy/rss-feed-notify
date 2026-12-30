@@ -63,6 +63,7 @@ function setup() {
 				queued.push(...messages.map((m) => m.body));
 			},
 		},
+		FEED_FETCHER: { fetch },
 		NOTIFY_ENDPOINT: `${notifyServer.url}/notify`,
 		NOTIFY_API_KEY: "key",
 		NOTIFY_DRY_RUN: "true",
@@ -186,54 +187,4 @@ test("送信では、送信のスパンから作った traceparent をなんで�
 		"rss.sent": 1,
 		"rss.messages": 1,
 	});
-});
-
-test("SELF があれば、確認を自分自身の fetch で動かし、結果を Queue の実行のスパンに載せる", async () => {
-	const { db, env, span, ctx } = setup();
-	const id = subscribe(db, "/feeds/gigaviewer.xml", [
-		"giga_sample:episode:1001",
-	]);
-	let calls = 0;
-	const self = {
-		fetch: (url: string, init: RequestInit) => {
-			calls++;
-			return worker.fetch(new Request(url, init), env);
-		},
-	};
-
-	await worker.queue(
-		{
-			messages: [
-				{ body: { subscriptionId: id, scheduledTime: "2026-12-27T00:05:00Z" } },
-			],
-		},
-		{ ...env, SELF: self },
-		ctx,
-	);
-
-	expect(calls).toBe(1);
-	expect(span.attributes).toMatchObject({
-		"rss.subscription.id": id,
-		"rss.check.status": "checked",
-		"rss.entries.new": 1,
-	});
-});
-
-test("SELF の呼び出しに失敗したら、Queue に送り直させるために投げる", async () => {
-	const { env, ctx } = setup();
-	const self = { fetch: async () => new Response(null, { status: 500 }) };
-
-	await expect(
-		worker.queue(
-			{
-				messages: [
-					{
-						body: { subscriptionId: 1, scheduledTime: "2026-12-27T00:05:00Z" },
-					},
-				],
-			},
-			{ ...env, SELF: self },
-			ctx,
-		),
-	).rejects.toThrow("500");
 });

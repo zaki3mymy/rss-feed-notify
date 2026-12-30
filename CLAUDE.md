@@ -25,7 +25,7 @@
 | `npm run fmt` | Biome で直せるものを直す |
 | `npm run typecheck` | TypeScript の型を検査する |
 | `npm test` | テストを動かす。Worker のビルド成果物を Miniflare で動かす E2E も含む（外部にはアクセスしない） |
-| `npm run build` | Worker を `dist/worker.js` にビルドする |
+| `npm run build` | 2つの Worker を `dist/worker.js` と `dist/feed-fetcher.js` にビルドする |
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
 | `npm run sub -- <add\|list\|remove\|pause\|resume> --env <dev\|prod>` | 購読を管理する（[docs/deploy.md](docs/deploy.md) の「購読を管理する」）。AWS の認証（`AWS_PROFILE` など）が要る |
 | `npm run migrate -- --env <dev\|prod>` | `migrations/` の SQL のうち、まだ適用していないものを D1 に適用する。CD が apply の後に動かす |

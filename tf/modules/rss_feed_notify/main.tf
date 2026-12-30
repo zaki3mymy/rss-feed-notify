@@ -12,14 +12,14 @@ resource "cloudflare_workers_script" "this" {
   account_id  = var.account_id
   script_name = var.name
 
-  content_file = var.script_path
+  content_file = "${var.dist_dir}/worker.js"
   # content_file だけでは、ファイルの中身が変わっても差分にならない
-  content_sha256     = filesha256(var.script_path)
+  content_sha256     = filesha256("${var.dist_dir}/worker.js")
   main_module        = "worker.js"
   compatibility_date = var.compatibility_date
 
   # 名前は src/worker.ts と src/config.ts の Env と合わせる
-  bindings = concat([
+  bindings = [
     {
       name        = "DB"
       type        = "d1"
@@ -29,6 +29,11 @@ resource "cloudflare_workers_script" "this" {
       name       = "CHECK_QUEUE"
       type       = "queue"
       queue_name = cloudflare_queue.check.queue_name
+    },
+    {
+      name    = "FEED_FETCHER"
+      type    = "service"
+      service = cloudflare_workers_script.feed_fetcher.script_name
     },
     {
       name = "NOTIFY_ENDPOINT"
@@ -46,38 +51,28 @@ resource "cloudflare_workers_script" "this" {
       type = "plain_text"
       text = tostring(var.notify_dry_run)
     },
-    ], var.placement_region == null ? [] : [
-    {
-      name    = "SELF"
-      type    = "service"
-      service = var.name
-    },
-  ])
+  ]
 
-  placement = var.placement_region == null ? null : {
+  observability = local.observability
+}
+
+# フィードの取得だけをする Worker。Cron と Queue で起動した処理は動く場所を選べないので、取得だけを分けて東京に近い場所で動かす。
+# 海外からのアクセスを拒否するサイトがあるため（docs/DESIGN.md）
+resource "cloudflare_workers_script" "feed_fetcher" {
+  account_id  = var.account_id
+  script_name = "${var.name}-feed-fetcher"
+
+  content_file       = "${var.dist_dir}/feed-fetcher.js"
+  content_sha256     = filesha256("${var.dist_dir}/feed-fetcher.js")
+  main_module        = "feed-fetcher.js"
+  compatibility_date = var.compatibility_date
+
+  placement = {
     mode   = "targeted"
-    target = [{ region = var.placement_region }]
+    target = [{ region = "aws:ap-northeast-1" }]
   }
 
-  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにし、OTLP で Grafana にも送る。
-  # 送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。送り先はアカウント単位の設定で、Grafana のスタックも1つなので、
-  # アプリや環境によらない共通の送り先を使う。アプリと環境は、Workers が付ける service.name（Worker の名前）で区別できる。
-  # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
-  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）。
-  # src/tracing.ts は、トレースが有効でサンプリングの率が 1（既定）の前提で、traceparent のフラグを 01 に固定している。
-  # トレースを無効にしたり head_sampling_rate を下げたりするときは、合わせて直す
-  observability = {
-    enabled = true
-    logs = {
-      enabled         = true
-      invocation_logs = true
-      destinations    = ["grafana-cloud-logs"]
-    }
-    traces = {
-      enabled      = true
-      destinations = ["grafana-cloud-traces"]
-    }
-  }
+  observability = local.observability
 }
 
 # Worker は、起動した Cron の式で振り分けと送信を分ける。式は worker.json の1か所に置き、Worker と同じ値を使う
@@ -108,10 +103,39 @@ resource "cloudflare_queue_consumer" "check" {
   }
 }
 
-# Worker は HTTP のリクエストを受け付けない（docs/SECURITY.md）。workers.dev の URL も公開しない
+# どちらの Worker も、外からの HTTP のリクエストを受け付けない（docs/SECURITY.md）。workers.dev の URL も公開しない
 resource "cloudflare_workers_script_subdomain" "this" {
   account_id       = var.account_id
   script_name      = cloudflare_workers_script.this.script_name
   enabled          = false
   previews_enabled = false
+}
+
+resource "cloudflare_workers_script_subdomain" "feed_fetcher" {
+  account_id       = var.account_id
+  script_name      = cloudflare_workers_script.feed_fetcher.script_name
+  enabled          = false
+  previews_enabled = false
+}
+
+locals {
+  # 実行ごとのログ（console の出力とエラー）とトレースを、ダッシュボードで見られるようにし、OTLP で Grafana にも送る。
+  # 送り先は Cloudflare のダッシュボードで作る（docs/deploy.md）。送り先はアカウント単位の設定で、Grafana のスタックも1つなので、
+  # アプリや環境によらない共通の送り先を使う。アプリと環境は、Workers が付ける service.name（Worker の名前）で区別できる。
+  # トレースはどの環境でも有効にする。件数などはトレースのスパンの属性に載せ、ログには失敗だけを出すため。
+  # 有効にしても CPU 時間がほとんど増えないことは、dev で確かめた（docs/DESIGN.md）。
+  # src/tracing.ts は、トレースが有効でサンプリングの率が 1（既定）の前提で、traceparent のフラグを 01 に固定している。
+  # トレースを無効にしたり head_sampling_rate を下げたりするときは、合わせて直す
+  observability = {
+    enabled = true
+    logs = {
+      enabled         = true
+      invocation_logs = true
+      destinations    = ["grafana-cloud-logs"]
+    }
+    traces = {
+      enabled      = true
+      destinations = ["grafana-cloud-traces"]
+    }
+  }
 }

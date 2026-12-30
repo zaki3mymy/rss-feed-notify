@@ -5,7 +5,7 @@ module "rss_feed_notify" {
   account_id = data.aws_ssm_parameter.cloudflare_account_id.value
 
   # npm run build の出力先
-  script_path        = "${path.root}/../../../dist/worker.js"
+  dist_dir           = "${path.root}/../../../dist"
   compatibility_date = local.worker.compatibilityDate
   cron_schedules     = values(local.worker.crons)
 
@@ -13,9 +13,6 @@ module "rss_feed_notify" {
   notify_api_key  = data.aws_ssm_parameter.notify_api_key.value
   # dev と prod は同じ LINE のチャネルを使うので、dev から実際に送ると prod の送信数が減る
   notify_dry_run = true
-
-  # 米国からの取得を拒否するサイトを、東京からなら取得できるかを試す
-  placement_region = "aws:ap-northeast-1"
 }
 
 # アカウント ID は、公開のリポジトリとログに出さないために SSM から読む（docs/SECURITY.md）
