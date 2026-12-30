@@ -73,6 +73,12 @@ resource "cloudflare_workers_script" "feed_fetcher" {
   }
 
   observability = local.observability
+
+  # 既定の順番では、このリソースを設定から消すと、参照している Worker のバインディングを外す前に削除しようとする。
+  # 参照が残る Worker の削除は Cloudflare に拒否され、revert で戻せなくなるので、バインディングを外してから削除させる
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # Worker は、起動した Cron の式で振り分けと送信を分ける。式は worker.json の1か所に置き、Worker と同じ値を使う
