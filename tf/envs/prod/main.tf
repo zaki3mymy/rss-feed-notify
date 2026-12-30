@@ -5,7 +5,7 @@ module "rss_feed_notify" {
   account_id = data.aws_ssm_parameter.cloudflare_account_id.value
 
   # npm run build の出力先
-  script_path        = "${path.root}/../../../dist/worker.js"
+  dist_dir           = "${path.root}/../../../dist"
   compatibility_date = local.worker.compatibilityDate
   cron_schedules     = values(local.worker.crons)
 

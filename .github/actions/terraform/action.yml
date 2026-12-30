@@ -46,7 +46,7 @@ runs:
         key: tools-${{ runner.os }}-${{ hashFiles('package-lock.json', '.pre-commit-config.yaml', 'flake.lock') }}
         restore-keys: tools-${{ runner.os }}-
 
-    # Terraform が上げる dist/worker.js を作る
+    # Terraform が上げる dist/ の Worker を作る
     - name: Build the Worker
       shell: bash
       run: nix develop -c bash -c 'npm ci && npm run build'

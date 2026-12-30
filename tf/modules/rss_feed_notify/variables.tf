@@ -9,8 +9,8 @@ variable "account_id" {
   sensitive   = true
 }
 
-variable "script_path" {
-  description = "npm run build で作った Worker のファイル（dist/worker.js）のパス"
+variable "dist_dir" {
+  description = "npm run build の出力先（worker.js と feed-fetcher.js がある）"
   type        = string
 }
 
@@ -25,7 +25,7 @@ variable "cron_schedules" {
 }
 
 variable "notify_endpoint" {
-  description = "なんでもお知らせくんの通知の API の URL（/notify まで）"
+  description = "なんでもお知らせくんの通知の API の URL。宛先を付けるときは /notify/<宛先名> まで（docs/DESIGN.md の「環境」）"
   type        = string
 }
 

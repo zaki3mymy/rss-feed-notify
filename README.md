@@ -2,13 +2,13 @@
 
 Notify RSS feed updates
 
-購読しているフィード（RSS・Atom）に新しい記事が出たら、なんでもお知らせくん経由で LINE に知らせます。1時間ごとに確認し、見つけた新着は1通にまとめて送ります。
+購読しているフィード（RSS・Atom）に新しい記事が出たら、なんでもお知らせくん経由で Slack に知らせます。1時間ごとに確認し、見つけた新着は1通にまとめて送ります。
 
 Cloudflare Workers（Cron・Queues）と D1 で動きます。
 
 ## 購読を管理する
 
-`npm run sub` で、購読を追加・一覧・削除・一時停止・再開します。使い方は [docs/deploy.md](docs/deploy.md) の「購読を管理する」に書いています。
+`npm run sub` で購読を管理します。使い方は [docs/deploy.md](docs/deploy.md) の「購読を管理する」に書いています。
 
 ## ドキュメント
 

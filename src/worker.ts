@@ -6,6 +6,7 @@ import worker from "../worker.json" with { type: "json" };
 import { type CheckOutcome, checkSubscription } from "./check.ts";
 import { type NotifyEnv, notifyConfig } from "./config.ts";
 import { type CheckMessage, type CheckQueue, dispatch } from "./dispatch.ts";
+import type { Fetch } from "./fetch-feed.ts";
 import { send } from "./send.ts";
 import type { Database } from "./store.ts";
 import {
@@ -18,6 +19,8 @@ import {
 export type Env = NotifyEnv & {
 	DB: Database;
 	CHECK_QUEUE: CheckQueue;
+	// フィードを取得する Worker（src/feed-fetcher.ts）
+	FEED_FETCHER: { fetch: Fetch };
 };
 
 type QueueBatch = {
@@ -75,6 +78,7 @@ export default {
 				env.DB,
 				body.subscriptionId,
 				new Date(body.scheduledTime),
+				(url, init) => env.FEED_FETCHER.fetch(url, init),
 			);
 			record(span, body, outcome);
 		}
