@@ -144,14 +144,30 @@ describe("RSS 2.0", () => {
 		expect(feed.entries[0]?.url).toBe("https://example.com/1");
 	});
 
-	test("作品名が記事より後にあっても空でも、記事のタイトルを作品名と取り違えない", () => {
-		const feed = parseFeed(
-			'<rss version="2.0"><channel><item><title>第1話</title><link>https://example.com/1</link></item></channel></rss>',
-		);
+	test.each([
+		[
+			"ない",
+			"<item><title>第1話</title><link>https://example.com/1</link></item>",
+		],
+		[
+			"空の",
+			"<title></title><item><title>第1話</title><link>https://example.com/1</link></item>",
+		],
+		[
+			"記事より後にある",
+			"<item><title>第1話</title><link>https://example.com/1</link></item><title>作品</title>",
+		],
+	])(
+		"作品名が%sフィードは、作品名を空にする（記事のタイトルを作品名と取り違えない）",
+		(_, channel) => {
+			const feed = parseFeed(
+				`<rss version="2.0"><channel>${channel}</channel></rss>`,
+			);
 
-		expect(feed.title).toBe("");
-		expect(feed.entries[0]?.title).toBe("第1話");
-	});
+			expect(feed.title).toBe("");
+			expect(feed.entries[0]?.title).toBe("第1話");
+		},
+	);
 
 	test("文字にできない番号と、定義されていない名前の文字参照は、そのまま残す", () => {
 		const feed = parseFeed(
