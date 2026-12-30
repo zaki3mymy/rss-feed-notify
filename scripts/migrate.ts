@@ -25,9 +25,12 @@ const CREATE_RECORD_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
   applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`;
 
-process.exitCode = await main(process.argv.slice(2));
+// テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+if (import.meta.main) {
+	process.exitCode = await main(process.argv.slice(2));
+}
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
 	try {
 		const { values, positionals } = parseArgs({
 			args,

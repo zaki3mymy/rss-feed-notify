@@ -1,7 +1,15 @@
-import { execFile } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { promisify } from "node:util";
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { main } from "../scripts/sub.ts";
 import {
 	ACCOUNT_ID,
 	API_TOKEN,
@@ -9,13 +17,12 @@ import {
 	type MockD1Api,
 } from "./support/mock-d1-api.ts";
 import { createMockFeeds } from "./support/mock-feeds.ts";
+import {
+	type CommandResult,
+	runMain,
+	runProcess,
+} from "./support/run-command.ts";
 import { type Server, serve } from "./support/serve.ts";
-
-type CommandResult = {
-	code: number;
-	stdout: string;
-	stderr: string;
-};
 
 type SubscriptionRow = {
 	id: number;
@@ -42,25 +49,23 @@ afterEach(async () => {
 });
 
 // D1_DATABASE_ID は渡さず、--env の名前で D1 を探させる。トークンとアカウント ID は、SSM の代わりに環境変数で渡す
-async function sub(
-	args: string[],
-	env: Record<string, string> = {
+function connection(): Record<string, string> {
+	return {
 		CLOUDFLARE_API_TOKEN: API_TOKEN,
 		CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
 		CLOUDFLARE_API_BASE_URL: d1.url,
-	},
+	};
+}
+
+function sub(
+	args: string[],
+	env: Record<string, string> = {},
 ): Promise<CommandResult> {
-	try {
-		const { stdout, stderr } = await promisify(execFile)(
-			process.execPath,
-			["scripts/sub.ts", ...args],
-			{ encoding: "utf8", env: { PATH: process.env.PATH, ...env } },
-		);
-		return { code: 0, stdout, stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+	return runMain(main, args, {
+		...connection(),
+		CHECK_POLL_INTERVAL_MS: "10",
+		...env,
+	});
 }
 
 function applyMigrations(): void {
@@ -141,13 +146,14 @@ describe("add", () => {
 	test("購読を始めた日時は、フィードを取得する前の時刻にする（取得中に公開された記事を、新着として通知できるように）", async () => {
 		const mock = createMockFeeds();
 		let requestedAt = 0;
-		const server = await serve((request) => {
+		const server = await serve(async (request) => {
 			requestedAt = Date.now();
+			// 応答を遅らせ、取得の後の時刻なら必ず requestedAt より後になるようにする
+			await sleep(50);
 			return mock.handle(request);
 		});
 		try {
-			// 応答が遅れるフィードを使い、取得の後の時刻なら必ず requestedAt より後になるようにする
-			await sub(["add", `${server.url}/slow`, "--env", "dev"]);
+			await sub(["add", `${server.url}/feeds/gigaviewer.xml`, "--env", "dev"]);
 		} finally {
 			await server.close();
 		}
@@ -170,6 +176,30 @@ describe("add", () => {
 			].join("\n"),
 		);
 		expect(subscriptions()[0]?.title).toBeNull();
+	});
+
+	test("フィードで古い記事が先に並んでいても、公開日が最も新しい記事を最新として表示する", async () => {
+		const item = (title: string, day: string) =>
+			`<item><title>${title}</title><link>https://example.com/${day}</link><pubDate>${day} Dec 2025 00:00:00 GMT</pubDate></item>`;
+		const server = await serve(
+			async () =>
+				new Response(
+					`<rss><channel><title>作品</title>${item("第1話", "01")}${item("第2話", "02")}</channel></rss>`,
+				),
+		);
+		try {
+			const result = await sub(["add", server.url, "--env", "dev"]);
+
+			expect(result.stdout).toContain("2 件（最新: 第2話）");
+		} finally {
+			await server.close();
+		}
+	});
+
+	test("公開日のない記事しかなければ、最新の記事は表示しない", async () => {
+		const result = await sub(["add", `${feeds.url}/encoding`, "--env", "dev"]);
+
+		expect(result.stdout).toContain("今ある記事を記録しました: 1 件\n");
 	});
 
 	test("公開日が未来の記事は記録しない（公開された後に、新着として通知するため）", async () => {
@@ -211,7 +241,7 @@ describe("add", () => {
 		const result = await sub(["add", `${feeds.url}/redirect`, "--env", "dev"]);
 
 		expect(result.code).toBe(1);
-		expect(result.stderr).toContain(`すでに購読しています: [${id}]`);
+		expect(result.stderr).toContain(`すでに購読しています: [${id}] 作品A`);
 		expect(subscriptions()).toHaveLength(1);
 		// 既存の購読の記録には手を付けない（未送信の記事を通知済み扱いにしないため）
 		expect(seenIds(id)).toEqual([]);
@@ -419,14 +449,13 @@ describe("check", () => {
 		});
 
 		const result = await sub(["check", String(id), "--env", "dev"], {
-			CLOUDFLARE_API_TOKEN: API_TOKEN,
-			CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
-			CLOUDFLARE_API_BASE_URL: d1.url,
 			CHECK_TIMEOUT_MS: "100",
 		});
 
 		expect(result.code).toBe(1);
-		expect(result.stderr).toContain("確認が終わりませんでした");
+		expect(result.stderr).toContain(
+			"0.1 秒待ちましたが、確認が終わりませんでした",
+		);
 		expect(api.queued).toHaveLength(1);
 	});
 
@@ -475,14 +504,21 @@ describe("環境の選び方と使い方", () => {
 		insert("https://a.example.com/feed", { title: "dev の購読" });
 
 		const result = await sub(["list", "--env", "dev"], {
-			CLOUDFLARE_API_TOKEN: API_TOKEN,
-			CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
-			CLOUDFLARE_API_BASE_URL: d1.url,
 			D1_DATABASE_ID: "another-environment",
 		});
 
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("dev の購読");
+	});
+
+	test("Cloudflare の API に接続できなければ、使い方ではなく原因を表示し、終了コード 1 で終わる", async () => {
+		await d1.close();
+
+		const result = await sub(["list", "--env", "dev"]);
+
+		expect(result).toMatchObject({ code: 1, stdout: "" });
+		expect(result.stderr).toContain("ECONNREFUSED");
+		expect(result.stderr).not.toContain("使い方");
 	});
 
 	test("余分な引数があれば、何もせずに使い方を表示して終わる（一部だけを処理したことに気づけないため）", async () => {
@@ -500,12 +536,103 @@ describe("環境の選び方と使い方", () => {
 		expect(subscriptions()).toEqual([]);
 	});
 
-	test("知らないサブコマンドや、ID が数でないときは、使い方を表示して終わる", async () => {
-		const unknown = await sub(["unknown", "--env", "dev"]);
-		const notNumber = await sub(["remove", "abc", "--env", "dev"]);
+	test.each([
+		["サブコマンドがない", [], "サブコマンドを指定してください"],
+		["知らないサブコマンド", ["unknown"], "知らないサブコマンドです: unknown"],
+		["add に URL がない", ["add"], "フィードの URL を指定してください"],
+		["ID がない", ["remove"], "購読の ID（数）を指定してください"],
+		["ID が数でない", ["remove", "abc"], "購読の ID（数）を指定してください"],
+		[
+			"ID の前に余分な文字",
+			["remove", "a1"],
+			"購読の ID（数）を指定してください",
+		],
+		[
+			"ID の後に余分な文字",
+			["remove", "1a"],
+			"購読の ID（数）を指定してください",
+		],
+		["知らないオプション", ["list", "--force"], "--force"],
+	])(
+		"%s ときは、何が誤りかと使い方を表示して終わる",
+		async (_, args, message) => {
+			insert("https://a.example.com/feed");
 
-		expect(unknown.code).toBe(2);
-		expect(unknown.stderr).toContain("使い方");
-		expect(notNumber.code).toBe(2);
+			const result = await sub([...args, "--env", "dev"]);
+
+			expect(result).toMatchObject({ code: 2, stdout: "" });
+			expect(result.stderr).toContain(message);
+			expect(result.stderr).toContain("使い方:");
+			expect(subscriptions()).toHaveLength(1);
+		},
+	);
+});
+
+test("コマンドとして起動すると、引数を受け取り、結果に合った終了コードで終わる", async () => {
+	insert("https://a.example.com/feed", { title: "作品A" });
+
+	const [listed, missing] = await Promise.all([
+		runProcess("scripts/sub.ts", ["list", "--env", "dev"], connection()),
+		runProcess(
+			"scripts/sub.ts",
+			["remove", "99", "--env", "dev"],
+			connection(),
+		),
+	]);
+
+	expect(listed).toMatchObject({ code: 0, stderr: "" });
+	expect(listed.stdout).toContain("[1] 作品A");
+	expect(missing).toMatchObject({ code: 1, stdout: "" });
+	expect(missing.stderr).toContain("ID 99 の購読はありません");
+});
+
+describe("SSM から読む認証の情報", () => {
+	let bin: string;
+
+	beforeEach(() => {
+		bin = mkdtempSync(join(tmpdir(), "bin-"));
+	});
+
+	afterEach(() => {
+		rmSync(bin, { recursive: true, force: true });
+	});
+
+	// aws コマンドの代わりに、script を PATH の先頭に置いて動かす
+	function subWithAws(script: string): Promise<CommandResult> {
+		writeFileSync(join(bin, "aws"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+		return sub(["list", "--env", "dev"], {
+			CLOUDFLARE_API_TOKEN: "",
+			CLOUDFLARE_ACCOUNT_ID: "",
+			PATH: `${bin}:${process.env.PATH}`,
+		});
+	}
+
+	test("環境変数がなければ、トークンとアカウント ID を SSM から復号して読む", async () => {
+		const get = (name: string) =>
+			`"ssm get-parameter --region ap-northeast-1 --name /app/rss-feed-notify/${name} --with-decryption --query Parameter.Value --output text"`;
+
+		const result = await subWithAws(`case "$*" in
+			${get("cloudflare-api-token")}) echo "${API_TOKEN}" ;;
+			${get("cloudflare-account-id")}) echo "${ACCOUNT_ID}" ;;
+			*) echo "知らない引数: $*" >&2; exit 1 ;;
+		esac`);
+
+		expect(result).toEqual({
+			code: 0,
+			stderr: "",
+			stdout: "購読はありません\n",
+		});
+	});
+
+	test("SSM から読めなければ、パラメータの名前と aws コマンドのエラーを表示して失敗する", async () => {
+		const result = await subWithAws(
+			'echo "Unable to locate credentials" >&2; exit 255',
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain(
+			"SSM のパラメータ /app/rss-feed-notify/cloudflare-api-token を読めません",
+		);
+		expect(result.stderr).toContain("Unable to locate credentials");
 	});
 });

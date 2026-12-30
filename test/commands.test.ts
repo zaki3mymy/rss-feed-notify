@@ -1,28 +1,9 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+import { type ChildProcess, spawn } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { main as feed } from "../scripts/feed.ts";
 import { createMockFeeds } from "./support/mock-feeds.ts";
+import { runMain, runProcess } from "./support/run-command.ts";
 import { type Server, serve } from "./support/serve.ts";
-
-type CommandResult = {
-	code: number;
-	stdout: string;
-	stderr: string;
-};
-
-async function run(script: string, args: string[]): Promise<CommandResult> {
-	try {
-		const { stdout, stderr } = await promisify(execFile)(
-			process.execPath,
-			[script, ...args],
-			{ encoding: "utf8" },
-		);
-		return { code: 0, stdout, stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
-}
 
 // 標準出力の最初の行（mock-feeds が表示する URL）を待つ
 function firstLine(child: ChildProcess): Promise<string> {
@@ -51,7 +32,7 @@ describe("npm run feed", () => {
 	});
 
 	test("フィードの作品名と、記事ごとの公開日（日本時間）・タイトル・URL・ID を表示する", async () => {
-		const result = await run("scripts/feed.ts", [
+		const result = await runProcess("scripts/feed.ts", [
 			`${server.url}/feeds/gigaviewer.xml`,
 		]);
 
@@ -73,14 +54,16 @@ describe("npm run feed", () => {
 	});
 
 	test("公開日のない記事は、公開日の代わりにそのことを表示する", async () => {
-		const result = await run("scripts/feed.ts", [`${server.url}/encoding`]);
+		const result = await runMain(feed, [`${server.url}/encoding`]);
 
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("公開日なし        1\n");
 	});
 
 	test("取得できなければ、エラーの種類とメッセージを標準エラー出力に表示し、終了コード 1 で終わる", async () => {
-		const result = await run("scripts/feed.ts", [`${server.url}/status/503`]);
+		const result = await runProcess("scripts/feed.ts", [
+			`${server.url}/status/503`,
+		]);
 
 		expect(result.code).toBe(1);
 		expect(result.stdout).toBe("");
@@ -92,7 +75,7 @@ describe("npm run feed", () => {
 		const url = `${server.url}/feeds/gigaviewer.xml`;
 		await server.close();
 
-		const result = await run("scripts/feed.ts", [url]);
+		const result = await runMain(feed, [url]);
 
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain("FeedFetchError");
@@ -100,7 +83,7 @@ describe("npm run feed", () => {
 	});
 
 	test("URL を渡さなければ、使い方を表示し、終了コード 2 で終わる", async () => {
-		const result = await run("scripts/feed.ts", []);
+		const result = await runMain(feed, []);
 
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain("npm run feed -- <URL>");

@@ -13,9 +13,12 @@ function database(ids: number[]): Database {
 
 function queue() {
 	const sent: CheckMessage[] = [];
+	const batchSizes: number[] = [];
 	return {
 		sent,
+		batchSizes,
 		sendBatch: async (messages: { body: CheckMessage }[]) => {
+			batchSizes.push(messages.length);
 			sent.push(...messages.map((m) => m.body));
 		},
 	};
@@ -51,7 +54,23 @@ test("振り分けのトレース ID がなければ（トレースが無効な�
 
 	await dispatch(database([1]), q, new Date("2026-12-27T00:05:00Z"));
 
-	expect(q.sent).toEqual([
+	// toEqual は、値が undefined の dispatchTraceId があっても通る
+	expect(q.sent).toStrictEqual([
 		{ subscriptionId: 1, scheduledTime: "2026-12-27T00:05:00.000Z" },
 	]);
+});
+
+test("Queue が一度に受け取れる 100 件ずつに分けて、すべての購読を1回ずつ積む", async () => {
+	const q = queue();
+	const ids = Array.from({ length: 201 }, (_, i) => i + 1);
+
+	const count = await dispatch(
+		database(ids),
+		q,
+		new Date("2026-12-27T00:05:00Z"),
+	);
+
+	expect(count).toBe(201);
+	expect(q.batchSizes).toEqual([100, 100, 1]);
+	expect(q.sent.map((m) => m.subscriptionId)).toEqual(ids);
 });

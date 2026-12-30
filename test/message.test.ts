@@ -110,7 +110,11 @@ test("1件だけで上限を超える記事は、作品名とタイトルを切�
 	expect(messages).toHaveLength(1);
 	expect(messages[0]?.length).toBeLessThanOrEqual(300);
 	expect(messages[0]?.endsWith(`\n${url}`)).toBe(true);
-	expect(messages[0]).toContain("…");
+	// 件数の行のために空ける 100 文字と、URL と改行の分を除いた残りいっぱいまで、作品名とタイトルを残す
+	const kept = 300 - 100 - url.length - "\n".length;
+	expect(messages[0]).toBe(
+		`新着 1 件\n\n${`【${"作".repeat(100)}】\n${"題".repeat(200)}`.slice(0, kept - 1)}…\n${url}`,
+	);
 });
 
 test("切り詰めるときに、絵文字などの2つの UTF-16 の単位からなる文字を途中で切らない", () => {
@@ -157,4 +161,18 @@ test("URL だけで上限を超える記事は、作品名とタイトルを残�
 	expect(messages[0]?.length).toBeLessThanOrEqual(300);
 	expect(messages[0]).toContain("【作品X】\n第1話\n（URL が長すぎるため省略）");
 	expect(messages[0]).not.toContain("https://");
+});
+
+test("作品名とタイトルが上限ちょうどに収まる記事は、切り詰めない", () => {
+	const url = "https://example.com/1";
+	const titles = "【作品】\n";
+	const title = "題".repeat(
+		300 - 100 - titles.length - "\n".length - url.length,
+	);
+
+	const [message] = packMessages([notice("1", { title })], {
+		maxLength: 300,
+	}).messages;
+
+	expect(message).toBe(`新着 1 件\n\n${titles}${title}\n${url}`);
 });

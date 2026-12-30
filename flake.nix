@@ -22,6 +22,7 @@
         devShells.default = pkgs.mkShellNoCC {
           packages = with pkgs; [
             # CLI（scripts/*.ts）を tsx などを入れずに node で直接動かすため、型の除去が既定で有効な 24 にする
+            # メジャーバージョンを変えるときは、.github/actions/terraform/action.yml の node-version も合わせる
             nodejs_24
             pre-commit
             # GitHub Actions のワークフローのチェック（nixpkgs の actionlint は shellcheck を同梱している）

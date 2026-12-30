@@ -42,6 +42,22 @@ test("スパンがない（トレースが無効な）ときや、ID がすべ�
 	).toBeUndefined();
 });
 
+test.each([
+	["トレース ID", "0".repeat(32), "9d3db859184a4f2c"],
+	["スパン ID", "081b7a99be0930318af0391fb89001b3", "0".repeat(16)],
+])("%s だけがすべて 0 でも、作らない", (_, traceId, spanId) => {
+	expect(traceparent(span({ traceId, spanId, traceFlags: 1 }))).toBeUndefined();
+});
+
+test("末尾が 0 なだけの ID は、有効な ID として使う", () => {
+	const traceId = "081b7a99be0930318af0391fb8900100";
+	const spanId = "9d3db859184a4f00";
+
+	expect(traceparent(span({ traceId, spanId, traceFlags: 1 }))).toBe(
+		`00-${traceId}-${spanId}-01`,
+	);
+});
+
 test("traceFlags の値によらず、フラグは 01（記録する）にする", () => {
 	// Workers の traceFlags はサンプリングされたかを表さず、Cron の起動では 0 になる（workerd のソースの既定値。Cloudflare のドキュメントは、traceFlags がサンプリングを表さないとしている）。
 	// サンプリングの率は既定の 1（すべて記録）なので、01 に固定する

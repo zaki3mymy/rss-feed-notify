@@ -144,6 +144,54 @@ describe("RSS 2.0", () => {
 		expect(feed.entries[0]?.url).toBe("https://example.com/1");
 	});
 
+	test.each([
+		[
+			"ない",
+			"<item><title>第1話</title><link>https://example.com/1</link></item>",
+		],
+		[
+			"空の",
+			"<title></title><item><title>第1話</title><link>https://example.com/1</link></item>",
+		],
+		[
+			"記事より後にある",
+			"<item><title>第1話</title><link>https://example.com/1</link></item><title>作品</title>",
+		],
+	])(
+		"作品名が%sフィードは、作品名を空にする（記事のタイトルを作品名と取り違えない）",
+		(_, channel) => {
+			const feed = parseFeed(
+				`<rss version="2.0"><channel>${channel}</channel></rss>`,
+			);
+
+			expect(feed.title).toBe("");
+			expect(feed.entries[0]?.title).toBe("第1話");
+		},
+	);
+
+	test("文字にできない番号と、定義されていない名前の文字参照は、そのまま残す", () => {
+		const feed = parseFeed(
+			rss(
+				"<item><title>&apos;&#x10FFFF;&#x110000;&nbsp;</title><link>https://example.com/1</link></item>",
+			),
+		);
+
+		expect(feed.entries[0]?.title).toBe("'\u{10FFFF}&#x110000;&nbsp;");
+	});
+
+	test("要素の前後の空白と改行は、取り除く", () => {
+		const feed = parseFeed(
+			rss(
+				"<item><title>\n  第1話\n</title><link>\n  https://example.com/1\n</link></item>",
+			),
+		);
+
+		expect(feed.entries[0]).toMatchObject({
+			title: "第1話",
+			url: "https://example.com/1",
+		});
+	});
+
 	test("公開日がないか読めない記事は、公開日を null にする", () => {
 		const feed = parseFeed(
 			rss(
@@ -223,6 +271,18 @@ describe("外から来るデータ（docs/SECURITY.md）", () => {
 
 		expect(parseFeed(xml).title).toBe("作品&ext;");
 		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		["中身のない DOCTYPE", "<!DOCTYPE rss>"],
+		[
+			"エンティティの値に別のフィードが入った DOCTYPE",
+			`<!DOCTYPE rss [
+				<!ENTITY fake "<rss><channel><title>偽の作品</title></channel></rss>">
+			] >`,
+		],
+	])("%s があっても、その後のフィードを読む", (_, doctype) => {
+		expect(parseFeed(doctype + rss("")).title).toBe("作品");
 	});
 
 	test("エンティティを入れ子にして大量に展開させるフィード（billion laughs）でも、展開しない", () => {

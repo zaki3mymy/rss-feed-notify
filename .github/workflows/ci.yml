@@ -174,7 +174,7 @@ jobs:
   terraform-plan:
     runs-on: ubuntu-latest
     name: Terraform Plan
-    needs: [changes, pre-commit]
+    needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     environment: ${{ github.base_ref == 'main' && 'prod' || 'develop' }}
     env:

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CheckMessage } from "../src/dispatch.ts";
 import type { Span } from "../src/tracing.ts";
 import worker from "../src/worker.ts";
@@ -31,6 +31,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await notifyServer.close();
 	await feedsServer.close();
 });
@@ -91,6 +92,19 @@ function subscribe(
 	return id;
 }
 
+const sendEvent = {
+	cron: config.crons.send,
+	scheduledTime: Date.parse("2026-12-27T00:20:00Z"),
+};
+
+function checkBatch(subscriptionId: number) {
+	return {
+		messages: [
+			{ body: { subscriptionId, scheduledTime: "2026-12-27T00:05:00.000Z" } },
+		],
+	};
+}
+
 test("振り分けでは、積んだ購読の数を属性に載せ、振り分けのトレース ID を Queue のメッセージに入れる", async () => {
 	const { db, env, span, ctx, queued } = setup();
 	subscribe(db, "/feeds/gigaviewer.xml");
@@ -142,27 +156,24 @@ test("確認では、購読の ID・振り分けのトレース ID・結果・�
 });
 
 test("確認でフィードの取得に失敗したら、スパンに例外と error の状態を記録する", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const { db, env, span, ctx } = setup();
 	const id = subscribe(db, "/status/503");
 
-	await worker.queue(
-		{
-			messages: [
-				{
-					body: {
-						subscriptionId: id,
-						scheduledTime: "2026-12-27T00:05:00.000Z",
-					},
-				},
-			],
-		},
-		env,
-		ctx,
-	);
+	await worker.queue(checkBatch(id), env, ctx);
 
 	expect(span.attributes["rss.check.status"]).toBe("failed");
 	expect(span.exceptions).toHaveLength(1);
+	expect(span.exceptions[0]).toEqual({
+		name: "FeedError",
+		message: expect.stringContaining("503"),
+	});
 	expect(span.status).toMatchObject({ code: "error" });
+	expect(warn).toHaveBeenCalledExactlyOnceWith({
+		message: "check failed",
+		subscriptionId: id,
+		error: expect.stringContaining("503"),
+	});
 });
 
 test("送信では、送信のスパンから作った traceparent をなんでもお知らせくんに渡し、件数を属性に載せる", async () => {
@@ -172,14 +183,7 @@ test("送信では、送信のスパンから作った traceparent をなんで�
 		"INSERT INTO pending_entries (subscription_id, entry_id, feed_title, title, url) VALUES (?, 'e1', '作品', '第1話', 'https://example.com/1')",
 	).run(id);
 
-	await worker.scheduled(
-		{
-			cron: config.crons.send,
-			scheduledTime: Date.parse("2026-12-27T00:20:00Z"),
-		},
-		env,
-		ctx,
-	);
+	await worker.scheduled(sendEvent, env, ctx);
 
 	expect(notify.requests[0]?.traceparent).toBe(`00-${TRACE_ID}-${SPAN_ID}-01`);
 	expect(span.attributes).toEqual({
@@ -187,4 +191,94 @@ test("送信では、送信のスパンから作った traceparent をなんで�
 		"rss.sent": 1,
 		"rss.messages": 1,
 	});
+});
+
+test("初めての確認では、結果と記録した記事の数を属性に載せる", async () => {
+	const { db, env, span, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+	db.exec("UPDATE subscriptions SET initialized_at = NULL");
+
+	await worker.queue(checkBatch(id), env, ctx);
+
+	expect(span.attributes).toMatchObject({
+		"rss.check.status": "initialized",
+		"rss.entries.recorded": 2,
+		"rss.entries.new": undefined,
+	});
+});
+
+test("積んだ後に購読が消されていたら、確認しなかったことを属性に載せる", async () => {
+	const { env, span, ctx } = setup();
+
+	await worker.queue(checkBatch(99), env, ctx);
+
+	expect(span.attributes["rss.check.status"]).toBe("skipped");
+	expect(span.status).toBeUndefined();
+});
+
+test("見つけた新着は、公開日の古いものから順に送る", async () => {
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+
+	await worker.queue(checkBatch(id), env, ctx);
+	await worker.scheduled(sendEvent, env, ctx);
+
+	// フィードでは第2話が先に並んでいる
+	const message = notify.requests[0]?.body.messages[0] ?? "";
+	expect(message.match(/第\d話/g)).toEqual(["第1話", "第2話"]);
+});
+
+test("公開日のない記事も新着として送り、いつのものか分からないので最後に並べる", async () => {
+	const { db, env, ctx } = setup();
+	const undated = subscribe(db, "/encoding");
+	const dated = subscribe(db, "/feeds/gigaviewer.xml");
+
+	await worker.queue(checkBatch(undated), env, ctx);
+	await worker.queue(checkBatch(dated), env, ctx);
+	await worker.scheduled(sendEvent, env, ctx);
+
+	const message = notify.requests[0]?.body.messages[0] ?? "";
+	expect(message.match(/【.*】/g)).toEqual([
+		"【となりのサンプル（作品A）】",
+		"【となりのサンプル（作品A）】",
+		"【feed】",
+	]);
+});
+
+test("未送信がなければ、送らず、件数を 0 として属性に載せる", async () => {
+	const { env, span, ctx } = setup();
+
+	await worker.scheduled(sendEvent, env, ctx);
+
+	expect(notify.requests).toEqual([]);
+	expect(span.attributes).toEqual({
+		"rss.pending": 0,
+		"rss.sent": 0,
+		"rss.messages": 0,
+	});
+});
+
+test.each([
+	["ctx に tracing がない", {}],
+	["ctx がない", undefined],
+])("%s ときも、振り分け・確認・送信を行う", async (_, ctx) => {
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	const { db, env, queued } = setup();
+	const broken = subscribe(db, "/status/503");
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+
+	await worker.scheduled(
+		{
+			cron: config.crons.dispatch,
+			scheduledTime: Date.parse("2026-12-27T00:05:00Z"),
+		},
+		env,
+		ctx,
+	);
+	await worker.queue({ messages: queued.map((body) => ({ body })) }, env, ctx);
+	await worker.scheduled(sendEvent, env, ctx);
+
+	expect(queued.map((m) => m.subscriptionId)).toEqual([broken, id]);
+	expect(notify.requests).toHaveLength(1);
+	expect(notify.requests[0]?.traceparent).toBeNull();
 });

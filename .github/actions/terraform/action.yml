@@ -26,16 +26,15 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install Nix
-      uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
-
-    # CI の Pre-commit checks のジョブが保存したキャッシュを使う（読むだけ）
-    - name: Restore Nix store cache
-      uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+    # ここで使うのは Node.js だけなので、devShell は用意しない（Nix ストアのキャッシュの復元に 10 秒以上かかるため）。
+    # メジャーバージョンは flake.nix の nodejs_24 に合わせる
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
-        save: false
+        node-version: 24
+        package-manager-cache: false
 
+    # CI の Pre-commit checks のジョブが保存したキャッシュを使う（読むだけ）。
     # 保存したときと同じパスを並べないと、キーが同じでも復元されない
     - name: Restore npm and pre-commit cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -49,7 +48,7 @@ runs:
     # Terraform が上げる dist/ の Worker を作る
     - name: Build the Worker
       shell: bash
-      run: nix develop -c bash -c 'npm ci && npm run build'
+      run: npm ci && npm run build
 
     - name: Configure AWS credentials
       id: aws
