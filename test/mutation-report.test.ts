@@ -113,7 +113,10 @@ test("上限を超える分は省き、省いた件数を書く", () => {
 
 	const body = createReport(result).render(3000);
 
-	expect(body.length).toBeLessThan(3200);
+	// 省いた件数の注記は、上限とは別に足す
+	expect(body.split("\n> 本文の長さの上限")[0]?.length).toBeLessThanOrEqual(
+		3000,
+	);
 	const shown = body.match(/^#### /gm)?.length ?? 0;
 	expect(shown).toBeGreaterThan(0);
 	expect(body).toContain(`${100 - shown} 件を省略しました`);

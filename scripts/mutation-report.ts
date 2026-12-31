@@ -107,7 +107,7 @@ export function createReport(result: MutationResult) {
 | 区分 | 件数 | 内容 |
 |---|---:|---|
 | 高 | ${byLevel("高").length} | 演算子・条件・真偽値の変更 |
-| 中 | ${byLevel("中").length} | 処理や引数の削除、正規表現の変更など |
+| 中 | ${byLevel("中").length} | 処理や引数の削除、await の外し忘れ、正規表現の変更など |
 | 低 | ${byLevel("低").length} | 文字列リテラルだけの変更 |
 `;
 
@@ -155,6 +155,7 @@ E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト�
 	return { score, actionable, summary, render };
 }
 
+// mutator-disable-next-line ConditionalExpression: true にすると、前回の結果のファイルがあるかどうかで判定が変わる
 if (import.meta.main) {
 	const { values } = parseArgs({
 		options: {
