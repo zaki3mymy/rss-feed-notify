@@ -37,7 +37,7 @@ export class FeedParseError extends Error {
 
 export function parseFeed(xml: string): Feed {
 	// DOCTYPE の中（エンティティの定義の値など）にある <rss> などを、要素と取り違えないため
-	const body = xml.replace(/<!DOCTYPE[^[>]*\[[\s\S]*?\]\s*>/i, "");
+	const body = xml.replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/i, "");
 	const channel = firstElement(
 		firstElement(body, "rss")?.content ?? "",
 		"channel",

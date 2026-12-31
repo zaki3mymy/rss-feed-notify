@@ -295,6 +295,13 @@ describe("外から来るデータ（docs/SECURITY.md）", () => {
 		expect(parseFeed(doctype + rss("")).title).toBe("作品");
 	});
 
+	test("記事の中に書かれた DOCTYPE は、フィードの DOCTYPE と取り違えて消さない", () => {
+		const title = "<!DOCTYPE html [ x ]>";
+		const xml = `<!DOCTYPE rss>${rss(`<item><title><![CDATA[${title}]]></title><link>https://example.com/1</link></item>`)}`;
+
+		expect(parseFeed(xml).entries[0]?.title).toBe(title);
+	});
+
 	test("エンティティを入れ子にして大量に展開させるフィード（billion laughs）でも、展開しない", () => {
 		const lol = Array.from({ length: 9 }, (_, i) =>
 			i === 0
