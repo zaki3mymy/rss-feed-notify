@@ -41,6 +41,7 @@ test("検出できなかった変更を、区分ごとに元のコードと並�
 					mutant("Killed", "ConditionalExpression", "true", [1, 5, 1, 10]),
 					mutant("Timeout", "ConditionalExpression", "false", [1, 5, 1, 10]),
 					mutant("RuntimeError", "BlockStatement", "{}", [1, 12, 4, 2]),
+					mutant("CompileError", "BlockStatement", "{}", [1, 12, 4, 2]),
 					mutant("Survived", "EqualityOperator", "a >= 0", [1, 5, 1, 10]),
 					mutant("NoCoverage", "BlockStatement", "{}", [1, 12, 4, 2]),
 					mutant("Survived", "StringLiteral", '""', [3, 6, 3, 12]),
@@ -50,16 +51,16 @@ test("検出できなかった変更を、区分ごとに元のコードと並�
 	});
 
 	expect(report.actionable).toBe(2);
-	// 検出 2 件（タイムアウトを含む）、未検出 3 件。エラーは数えない
-	expect(report.score).toBe("40.0");
-	expect(report.summary).toContain("| 1 | 2 | 1 | 1 | 1 |");
+	// 検出 3 件（タイムアウトと実行時エラーを含む）、未検出 3 件。型エラーは数えない
+	expect(report.score).toBe("50.0");
+	expect(report.summary).toContain("| 1 | 2 | 1 | 1 | 1 | 1 |");
 	expect(report.summary.match(/^\| [高中低] \| \d+/gm)).toEqual([
 		"| 高 | 1",
 		"| 中 | 1",
 		"| 低 | 1",
 	]);
 	const body = report.render();
-	expect(body).toContain("<!-- mutation-score:40.0 -->");
+	expect(body).toContain("<!-- mutation-score:50.0 -->");
 	expect(body).toContain(`### 高（1 件）
 
 #### \`src/a.ts\`（1 件）

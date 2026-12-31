@@ -1,11 +1,11 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-// Stryker の結果（JSON）から、週次の issue に載せる Markdown のレポートを作る（.github/workflows/mutation-test.yml が使う）。
+// mutator の結果（JSON。Stryker と同じ形式）から、週次の issue に載せる Markdown のレポートを作る（.github/workflows/mutation-test.yml が使う）。
 // npm run mutation-test の後に、リポジトリのルートで動かす:
 //   node scripts/mutation-report.ts --out report.md
 
-const RESULT_FILE = "reports/mutation/mutation.json";
+const RESULT_FILE = ".mutator/report/mutation.json";
 
 // GitHub の issue の本文の上限は 65,536 文字。ワークフローが足す目印やリンクの分の余裕を残す
 const BODY_LIMIT = 60_000;
@@ -91,7 +91,8 @@ export function createReport(result: MutationResult) {
 		}));
 	const byLevel = (level: Level) => survivors.filter((s) => s.level === level);
 
-	const detected = count("Killed", "Timeout");
+	// 実行時エラーは、変異のせいでテストのファイルを読み込めなかったもの。mutator と同じく検出に数える
+	const detected = count("Killed", "Timeout", "RuntimeError");
 	const judged = detected + survivors.length;
 	const score = (judged === 0 ? 100 : (100 * detected) / judged).toFixed(1);
 	const actionable = byLevel("高").length + byLevel("中").length;
@@ -99,9 +100,9 @@ export function createReport(result: MutationResult) {
 	// スコアと件数の表。issue の本文と、クローズするときのコメントに使う
 	const summary = `スコア **${score}%**（前回 {{PREVIOUS_SCORE}}） / 対応が必要（高・中）**${actionable} 件**
 
-| 検出 | 未検出 | 通るテストがない | タイムアウト（検出に数える） | エラー |
-|---:|---:|---:|---:|---:|
-| ${count("Killed")} | ${count("Survived")} | ${count("NoCoverage")} | ${count("Timeout")} | ${count("CompileError", "RuntimeError")} |
+| 検出 | 未検出 | 通るテストがない | タイムアウト（検出に数える） | 実行時エラー（検出に数える） | 型エラー（スコアに入れない） |
+|---:|---:|---:|---:|---:|---:|
+| ${count("Killed")} | ${count("Survived")} | ${count("NoCoverage")} | ${count("Timeout")} | ${count("RuntimeError")} | ${count("CompileError")} |
 
 | 区分 | 件数 | 内容 |
 |---|---:|---|
@@ -116,7 +117,7 @@ export function createReport(result: MutationResult) {
 ## ミューテーションテストの結果
 
 ${summary}
-高・中が 0 件になると、この issue は自動でクローズされます。テストを足すか、変えても振る舞いが同じなら、該当行の前に \`// Stryker disable next-line <変異の種類>: <理由>\` を付けてください。
+高・中が 0 件になると、この issue は自動でクローズされます。テストを足すか、変えても振る舞いが同じなら、該当行の前に \`// mutator-disable-next-line <変異の種類>: <理由>\` を付けてください。
 E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。
 
 `;
