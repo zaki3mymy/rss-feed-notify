@@ -100,7 +100,7 @@ prod の URL には、必ず宛先（`/notify/rss` の `rss`）を付けます�
 
 ローカルだけで、Worker の実行から通知までを確かめます。Miniflare で、本番にデプロイするのと同じビルド成果物を動かします。D1 はローカルの SQLite を使い、Worker から外へのリクエストはすべてモック（テスト用のフィードと、リクエストを記録する通知 API）が受けます。本物のフィード、通知 API、D1 にはアクセスしません。
 
-Miniflare が使う `ws` は、脆弱性を直した版を `package.json` の `overrides` で指定しています。Miniflare が古い版（8.23.1）に固定しているためです（2026-12-31 に確認）。Miniflare が 8.23.4 以降を使うようになったら、`overrides` を消します。
+Miniflare が使う `ws` は、脆弱性を直した版を `package.json` の `overrides` で指定しています。Miniflare が古い版（8.23.1）に固定しているためです（2026-12-31 に確認）。Miniflare が `overrides` で指定した版以降を使うようになったら、`overrides` を消します。
 
 ### ミューテーションテスト
 
