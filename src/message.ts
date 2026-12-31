@@ -13,7 +13,7 @@ export type PackOptions = {
 
 export type Packed = {
 	messages: string[];
-	// メッセージに入った記事。送信に成功したら、これだけを通知済みとして記録する
+	// メッセージに入った記事。送信に成功したら、これだけを未送信から消す
 	sent: Notice[];
 };
 
