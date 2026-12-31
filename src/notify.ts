@@ -1,13 +1,13 @@
-// なんでもお知らせくんの POST /notify で、メッセージを LINE に送る
+// なんでもお知らせくんの POST /notify で、メッセージを送る。宛先（Slack・LINE）は endpoint の URL で決まる
 
 export type NotifyConfig = {
 	endpoint: string;
 	apiKey: string;
-	// true なら、なんでもお知らせくんが LINE に送らずに形式だけを確かめる（dev 用）
+	// true なら、なんでもお知らせくんが宛先に送らずに形式だけを確かめる（dev 用）
 	dryRun: boolean;
 };
 
-// なんでもお知らせくんは Lambda で、LINE への送信を待ってから応答する
+// なんでもお知らせくんは Lambda で、宛先への送信を待ってから応答する
 const TIMEOUT_MS = 30_000;
 
 // 失敗の応答の本文は原因を知る手がかりになるが、長すぎるとログが読みにくいので切る
