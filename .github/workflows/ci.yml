@@ -48,7 +48,8 @@ jobs:
           while IFS= read -r f; do
             case "$f" in
               src/* | test/* | scripts/* | migrations/* | tf/* | .github/workflows/* | .github/actions/* | \
-              package.json | package-lock.json | tsconfig.json | vitest.config.ts | biome.json | worker.json | \
+              package.json | package-lock.json | tsconfig.json | vitest.config.ts | vitest.stryker.config.ts | \
+              stryker.config.json | biome.json | worker.json | \
               .pre-commit-config.yaml | flake.nix | flake.lock)
                 echo "matched: $f"
                 code=true

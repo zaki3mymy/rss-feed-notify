@@ -25,6 +25,7 @@
 | `npm run fmt` | Biome で直せるものを直す |
 | `npm run typecheck` | TypeScript の型を検査する |
 | `npm test` | テストを動かす。Worker のビルド成果物を Miniflare で動かす E2E も含む（外部にはアクセスしない） |
+| `npm run mutation-test` | ミューテーションテストをする（Stryker。コードをわざと壊し、テストが失敗するかを確かめる。2分半ほど。結果は `reports/mutation/mutation.json`）。毎週月曜に `mutation-test.yml` も動かし、検出できなかった変更を issue にまとめる（[docs/DESIGN.md](docs/DESIGN.md) の「テスト」） |
 | `npm run build` | 2つの Worker を `dist/worker.js` と `dist/feed-fetcher.js` にビルドする |
 | `npm run feed -- <URL>` | フィードを取得し、作品名と記事を表示する。購読する前に、読めるかを確かめる |
 | `npm run sub -- <add\|list\|remove\|pause\|resume\|check> --env <dev\|prod>` | 購読を管理する（[docs/deploy.md](docs/deploy.md) の「購読を管理する」）。AWS の認証（`AWS_PROFILE` など）が要る |
