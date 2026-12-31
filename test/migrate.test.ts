@@ -202,6 +202,7 @@ test("D1 の API が JSON でない応答を返したら、ステータスコー
 	expect(result.code).toBe(1);
 	expect(result.stderr).toContain("502");
 	expect(result.stderr).toContain("Bad Gateway");
+	expect(result.stderr).not.toContain("</html>");
 	expect(tables()).toEqual([]);
 });
 

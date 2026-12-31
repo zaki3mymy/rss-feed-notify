@@ -118,7 +118,7 @@ export function createReport(result: MutationResult) {
 
 ${summary}
 高・中が 0 件になると、この issue は自動でクローズされます。テストを足すか、変えても振る舞いが同じなら、該当行の前に \`// mutator-disable-next-line <変異の種類>: <理由>\` を付けてください。
-E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。
+E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。複数行をまとめて外すときは、\`// mutator-disable: <理由>\` と \`// mutator-enable\` で囲みます。
 
 `;
 		let omitted = 0;
@@ -155,16 +155,25 @@ E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト�
 	return { score, actionable, summary, render };
 }
 
-// mutator-disable-next-line ConditionalExpression: true にすると、前回の結果のファイルがあるかどうかで判定が変わる
+// テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+// mutator-disable: test/mutation-report.test.ts が子プロセスで起動して確かめている（変異は子プロセスに伝わらない）
 if (import.meta.main) {
+	main(process.argv.slice(2));
+}
+// mutator-enable
+
+export function main(args: string[]): void {
 	const { values } = parseArgs({
+		args,
 		options: {
+			// テストで、別の結果を読ませるため
+			result: { type: "string", default: RESULT_FILE },
 			out: { type: "string" },
 			full: { type: "string" },
 			summary: { type: "string" },
 		},
 	});
-	const report = createReport(JSON.parse(readFileSync(RESULT_FILE, "utf8")));
+	const report = createReport(JSON.parse(readFileSync(values.result, "utf8")));
 	const outputs = [
 		[values.out, report.render(BODY_LIMIT)],
 		[values.full, report.render()],

@@ -176,3 +176,24 @@ test("作品名とタイトルが上限ちょうどに収まる記事は、切�
 
 	expect(message).toBe(`新着 1 件\n\n${titles}${title}\n${url}`);
 });
+
+test.each([
+	{ room: 2, link: "URL", omitted: false },
+	{ room: 1, link: "省略したこと", omitted: true },
+])(
+	"URL と改行を除いて $room 文字しか残らないときは、$link を書く（作品名が「…」だけになるなら、URL より作品名を残す）",
+	({ room, omitted }) => {
+		const base = "https://example.com/";
+		const url = base + "a".repeat(300 - 100 - "\n".length - room - base.length);
+
+		const [message] = packMessages([notice("1", { url })], {
+			maxLength: 300,
+		}).messages;
+
+		expect(message).toBe(
+			omitted
+				? "新着 1 件\n\n【作品】\n第1話\n（URL が長すぎるため省略）"
+				: `新着 1 件\n\n【…\n${url}`,
+		);
+	},
+);

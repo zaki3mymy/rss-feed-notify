@@ -12,6 +12,8 @@ export type MockD1Api = {
 	onQueued: (message: CheckMessage) => void;
 	// 次のリクエストに、D1 ではなくゲートウェイが返すような HTML のエラーを返す
 	failNextWithGatewayError: () => void;
+	// 次に Queue に積むリクエストを失敗させる
+	failNextPush: () => void;
 	// 次の batch を、すべての文を実行した後に失敗させる（巻き戻ることを確かめるため。本物の D1 も巻き戻る）
 	failNextBatch: () => void;
 };
@@ -38,6 +40,7 @@ export function createMockD1Api(): MockD1Api {
 	const queued: unknown[] = [];
 	let gatewayError = false;
 	let batchError = false;
+	let pushError = false;
 
 	async function handle(request: Request): Promise<Response> {
 		const url = new URL(request.url);
@@ -52,10 +55,13 @@ export function createMockD1Api(): MockD1Api {
 		}
 		if (gatewayError) {
 			gatewayError = false;
-			return new Response("<html><body>502 Bad Gateway</body></html>", {
-				status: 502,
-				headers: { "content-type": "text/html" },
-			});
+			return new Response(
+				`<html><body>502 Bad Gateway</body>${" ".repeat(1_000)}</html>`,
+				{
+					status: 502,
+					headers: { "content-type": "text/html" },
+				},
+			);
 		}
 		const path = new URL(request.url).pathname;
 		if (
@@ -103,6 +109,10 @@ export function createMockD1Api(): MockD1Api {
 			]);
 		}
 		if (request.method === "POST" && path === `${root}/${QUEUE_ID}/messages`) {
+			if (pushError) {
+				pushError = false;
+				return failure(500, 10002, "mock push failure");
+			}
 			const message = (await request.json()) as { body: CheckMessage };
 			queued.push(message);
 			api.onQueued(message.body);
@@ -120,6 +130,9 @@ export function createMockD1Api(): MockD1Api {
 		onQueued: () => {},
 		failNextWithGatewayError: () => {
 			gatewayError = true;
+		},
+		failNextPush: () => {
+			pushError = true;
 		},
 		failNextBatch: () => {
 			batchError = true;

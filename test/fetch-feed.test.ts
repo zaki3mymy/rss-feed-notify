@@ -154,6 +154,58 @@ describe("文字コード", () => {
 	);
 });
 
+describe("文字コードの書き方", () => {
+	const RSS =
+		"<rss><channel><title>作品</title><item><link>https://example.com/1</link></item></channel></rss>";
+
+	function fetchBody(body: string, contentType = "application/xml") {
+		return fetchFeed("https://feeds.test/feed", {
+			fetch: async () =>
+				new Response(body, { headers: { "content-type": contentType } }),
+		});
+	}
+
+	test.each(["text/xml; Charset=Shift_JIS", 'text/xml; charset = "Shift_JIS"'])(
+		"Content-Type が %s でも、文字コードを読み取る",
+		async (contentType) => {
+			await expect(fetchBody(RSS, contentType)).rejects.toThrow("Shift_JIS");
+		},
+	);
+
+	test.each([
+		["= の前後に空白がある", '<?xml version="1.0" encoding = "Shift_JIS"?>'],
+		["前に改行がある", '\n<?xml version="1.0" encoding="Shift_JIS"?>'],
+		["大文字で書かれている", '<?XML VERSION="1.0" ENCODING="Shift_JIS"?>'],
+	])("宣言が%sときも、文字コードを読み取る", async (_, declaration) => {
+		await expect(fetchBody(declaration + RSS)).rejects.toThrow("Shift_JIS");
+	});
+
+	test("記事の中にある XML の宣言は、フィードの文字コードと取り違えない", async () => {
+		const item =
+			'<item><title><![CDATA[<?xml version="1.0" encoding="Shift_JIS"?>]]></title><link>https://example.com/1</link></item>';
+
+		const feed = await fetchBody(
+			`<rss><channel><title>作品</title>${item}</channel></rss>`,
+		);
+
+		expect(feed.entries).toHaveLength(1);
+	});
+});
+
+test("記事の URL が解釈できなければ、そのまま残す（ほかの記事まで読めなくならないように）", async () => {
+	const feed = await fetchFeed("https://feeds.test/feed", {
+		fetch: async () =>
+			new Response(
+				"<rss><channel><item><link>http://[</link></item><item><link>/2</link></item></channel></rss>",
+			),
+	});
+
+	expect(feed.entries.map((e) => e.url)).toEqual([
+		"http://[",
+		"https://feeds.test/2",
+	]);
+});
+
 test("購読を追加するときは、リダイレクトをたどり、最終の URL とフィードを返す", async () => {
 	const result = await fetchFeedFollowingRedirects(`${server.url}/redirect`);
 
@@ -169,8 +221,21 @@ test("リダイレクトがなければ、渡した URL をそのまま返す", 
 	expect(result.url).toBe(`${server.url}/feeds/gigaviewer.xml`);
 });
 
+test("Location のある 300 も、移転として扱う", async () => {
+	const result = fetchFeed("https://feeds.test/feed", {
+		fetch: async () =>
+			new Response(null, {
+				status: 300,
+				headers: { location: "https://feeds.test/moved" },
+			}),
+	});
+
+	await expect(result).rejects.toThrow("移転先 https://feeds.test/moved");
+});
+
 test.each([
 	[200, true],
+	[400, false],
 	[404, false],
 ])(
 	"Location があっても、3xx でない応答（%d）は移転として扱わない",
@@ -187,7 +252,7 @@ test.each([
 			expect((await result).title).toBe("作品");
 		} else {
 			await expect(result).rejects.toThrow(
-				"取得できません（ステータスコード 404）",
+				`取得できません（ステータスコード ${status}）`,
 			);
 		}
 	},

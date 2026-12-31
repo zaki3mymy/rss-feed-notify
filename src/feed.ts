@@ -99,9 +99,6 @@ function alternateLink(links: XmlElement[]): string {
 }
 
 function parseDate(value: string): Date | null {
-	if (!value) {
-		return null;
-	}
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? null : date;
 }

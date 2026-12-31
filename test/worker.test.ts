@@ -207,6 +207,99 @@ test("初めての確認では、結果と記録した記事の数を属性に�
 	});
 });
 
+test("初めての確認では、今ある記事と購読を始めた日時を記録し、未送信には入れない", async () => {
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+	db.exec("UPDATE subscriptions SET initialized_at = NULL");
+
+	await worker.queue(checkBatch(id), env, ctx);
+
+	expect(
+		db.prepare("SELECT entry_id FROM seen_entries ORDER BY entry_id").all(),
+	).toEqual([
+		{ entry_id: "giga_sample:episode:1001" },
+		{ entry_id: "giga_sample:episode:1002" },
+	]);
+	expect(
+		db.prepare("SELECT initialized_at, last_error FROM subscriptions").all(),
+	).toEqual([{ initialized_at: "2026-12-27T00:05:00.000Z", last_error: null }]);
+	expect(db.prepare("SELECT * FROM pending_entries").all()).toEqual([]);
+});
+
+test("初めての確認でフィードを取得できなければ、エラーを記録し、購読を始めた日時は記録しない", async () => {
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/status/503");
+	db.exec("UPDATE subscriptions SET initialized_at = NULL");
+
+	await worker.queue(checkBatch(id), env, ctx);
+
+	expect(
+		db
+			.prepare(
+				"SELECT initialized_at, last_checked_at, last_error FROM subscriptions",
+			)
+			.all(),
+	).toEqual([
+		{
+			initialized_at: null,
+			last_checked_at: "2026-12-27T00:05:00.000Z",
+			last_error: expect.stringContaining("503"),
+		},
+	]);
+});
+
+test("フィードは、取得用の Worker を通して取得する", async () => {
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+	const fetcher = vi.fn(fetch);
+
+	await worker.queue(
+		checkBatch(id),
+		{ ...env, FEED_FETCHER: { fetch: fetcher } },
+		ctx,
+	);
+
+	expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+		`${feedsServer.url}/feeds/gigaviewer.xml`,
+		expect.anything(),
+	);
+});
+
+test("送った新着は未送信から消し、次の送信でもう一度送らない", async () => {
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+	await worker.queue(checkBatch(id), env, ctx);
+
+	await worker.scheduled(sendEvent, env, ctx);
+	await worker.scheduled(sendEvent, env, ctx);
+
+	expect(notify.requests).toHaveLength(1);
+	expect(db.prepare("SELECT * FROM pending_entries").all()).toEqual([]);
+});
+
+test("D1 に書き込めなければ、確認も送信も失敗する（確認は Queue が送り直し、送信は失敗としてログに残るように）", async () => {
+	const { db, env, ctx } = setup();
+	const id = subscribe(db, "/feeds/gigaviewer.xml");
+	await worker.queue(checkBatch(id), env, ctx);
+	const broken = {
+		...env,
+		DB: {
+			...env.DB,
+			batch: async () => {
+				throw new Error("D1 に書き込めません");
+			},
+		},
+	};
+
+	await expect(worker.queue(checkBatch(id), broken, ctx)).rejects.toThrow(
+		"D1 に書き込めません",
+	);
+	await expect(worker.scheduled(sendEvent, broken, ctx)).rejects.toThrow(
+		"D1 に書き込めません",
+	);
+});
+
 test("積んだ後に購読が消されていたら、確認しなかったことを属性に載せる", async () => {
 	const { env, span, ctx } = setup();
 
