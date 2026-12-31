@@ -196,6 +196,24 @@ describe("add", () => {
 		}
 	});
 
+	test("公開日が最も新しい記事が複数あれば、フィードで先に並んでいるものを最新として表示する", async () => {
+		const item = (title: string) =>
+			`<item><title>${title}</title><link>https://example.com/${title}</link><pubDate>01 Dec 2025 00:00:00 GMT</pubDate></item>`;
+		const server = await serve(
+			async () =>
+				new Response(
+					`<rss><channel><title>作品</title>${item("後編")}${item("前編")}</channel></rss>`,
+				),
+		);
+		try {
+			const result = await sub(["add", server.url, "--env", "dev"]);
+
+			expect(result.stdout).toContain("2 件（最新: 後編）");
+		} finally {
+			await server.close();
+		}
+	});
+
 	test("公開日のない記事しかなければ、最新の記事は表示しない", async () => {
 		const result = await sub(["add", `${feeds.url}/encoding`, "--env", "dev"]);
 
@@ -438,8 +456,9 @@ describe("check", () => {
 
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain("確認に失敗しました");
-		expect(result.stderr).toContain(
-			"直近のエラー: 取得できません（ステータスコード 403）",
+		// 末尾に空の行を残さない
+		expect(result.stderr).toMatch(
+			/ {4}直近のエラー: 取得できません（ステータスコード 403）\n$/,
 		);
 	});
 
@@ -449,18 +468,37 @@ describe("check", () => {
 		});
 
 		const result = await sub(["check", String(id), "--env", "dev"], {
-			CHECK_TIMEOUT_MS: "100",
+			CHECK_TIMEOUT_MS: "300",
+			CHECK_POLL_INTERVAL_MS: "50",
 		});
 
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain(
-			"0.1 秒待ちましたが、確認が終わりませんでした",
+			"0.3 秒待ちましたが、確認が終わりませんでした",
 		);
 		expect(api.queued).toHaveLength(1);
+		// 積む前の1回と、300 ミリ秒の間に 50 ミリ秒ごとの確認。間隔を空けずに API を呼び続けない
+		expect(api.requests.length).toBeGreaterThanOrEqual(3);
+		expect(api.requests.length).toBeLessThanOrEqual(8);
+	});
+
+	test("Queue に積めなければ、終わるのを待たずに、API のエラーを表示して失敗する", async () => {
+		const id = insert("https://a.example.com/feed");
+		api.failNextPush();
+
+		const result = await sub(["check", String(id), "--env", "dev"], {
+			CHECK_TIMEOUT_MS: "100",
+		});
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("mock push failure");
 	});
 
 	test("ない ID か、一時停止中の購読なら、Queue に積まずに失敗する", async () => {
-		const id = insert("https://a.example.com/feed", { paused: true });
+		const id = insert("https://a.example.com/feed", {
+			title: "作品A",
+			paused: true,
+		});
 
 		const missing = await sub(["check", "99", "--env", "dev"]);
 		const paused = await sub(["check", String(id), "--env", "dev"]);
@@ -468,7 +506,7 @@ describe("check", () => {
 		expect(missing.code).toBe(1);
 		expect(missing.stderr).toContain("ID 99 の購読はありません");
 		expect(paused.code).toBe(1);
-		expect(paused.stderr).toContain("一時停止中です");
+		expect(paused.stderr).toContain(`一時停止中です: [${id}] 作品A\n`);
 		expect(api.queued).toEqual([]);
 	});
 });

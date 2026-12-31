@@ -64,3 +64,12 @@ test("接続できなければ、原因を持つ NotifyError にし、API キー
 	expect(text).toContain("ECONNREFUSED");
 	expect(text).not.toContain("secret-api-key");
 });
+
+test.each([
+	[true, { messages: ["本文"], dry_run: true }],
+	[false, { messages: ["本文"] }],
+])("dryRun が %s なら、本文は %j にする", async (dryRun, body) => {
+	await notify({ ...config(), dryRun }, ["本文"]);
+
+	expect(mock.requests[0]?.body).toEqual(body);
+});

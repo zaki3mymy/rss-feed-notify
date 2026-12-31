@@ -37,7 +37,7 @@ export class FeedParseError extends Error {
 
 export function parseFeed(xml: string): Feed {
 	// DOCTYPE の中（エンティティの定義の値など）にある <rss> などを、要素と取り違えないため
-	const body = xml.replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/i, "");
+	const body = xml.replace(/<!DOCTYPE[^[>]*\[[\s\S]*?\]\s*>/i, "");
 	const channel = firstElement(
 		firstElement(body, "rss")?.content ?? "",
 		"channel",
@@ -99,9 +99,6 @@ function alternateLink(links: XmlElement[]): string {
 }
 
 function parseDate(value: string): Date | null {
-	if (!value) {
-		return null;
-	}
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? null : date;
 }

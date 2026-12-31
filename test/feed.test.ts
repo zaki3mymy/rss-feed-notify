@@ -242,6 +242,12 @@ describe("Atom のリンク", () => {
 		expect(feed.entries).toEqual([]);
 	});
 
+	test("href の前後の空白は、取り除く", () => {
+		const feed = parseFeed(atom('<link href=" https://example.com/1 "/>'));
+
+		expect(feed.entries[0]?.url).toBe("https://example.com/1");
+	});
+
 	test("href のないリンクは使わない", () => {
 		expect(parseFeed(atom("<link/>")).entries).toEqual([]);
 	});
@@ -280,6 +286,10 @@ describe("外から来るデータ（docs/SECURITY.md）", () => {
 			`<!DOCTYPE rss [
 				<!ENTITY fake "<rss><channel><title>偽の作品</title></channel></rss>">
 			] >`,
+		],
+		[
+			"] の直後で閉じ、小文字で書いた DOCTYPE",
+			`<!doctype rss [<!ENTITY fake "<rss><channel><title>偽の作品</title></channel></rss>">]>`,
 		],
 	])("%s があっても、その後のフィードを読む", (_, doctype) => {
 		expect(parseFeed(doctype + rss("")).title).toBe("作品");

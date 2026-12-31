@@ -155,16 +155,25 @@ E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト�
 	return { score, actionable, summary, render };
 }
 
-// mutator-disable-next-line ConditionalExpression: true にすると、前回の結果のファイルがあるかどうかで判定が変わる
+// テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+// mutator-disable: test/mutation-report.test.ts が子プロセスで起動して確かめている（変異は子プロセスに伝わらない）
 if (import.meta.main) {
+	main(process.argv.slice(2));
+}
+// mutator-enable
+
+export function main(args: string[]): void {
 	const { values } = parseArgs({
+		args,
 		options: {
+			// テストで、別の結果を読ませるため
+			result: { type: "string", default: RESULT_FILE },
 			out: { type: "string" },
 			full: { type: "string" },
 			summary: { type: "string" },
 		},
 	});
-	const report = createReport(JSON.parse(readFileSync(RESULT_FILE, "utf8")));
+	const report = createReport(JSON.parse(readFileSync(values.result, "utf8")));
 	const outputs = [
 		[values.out, report.render(BODY_LIMIT)],
 		[values.full, report.render()],

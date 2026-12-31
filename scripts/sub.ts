@@ -46,9 +46,11 @@ const DEFAULT_CHECK_TIMEOUT_MS = 60_000;
 const DEFAULT_CHECK_POLL_INTERVAL_MS = 1_000;
 
 // テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+// mutator-disable: test/sub.test.ts が子プロセスで起動して確かめている（変異は子プロセスに伝わらない）
 if (import.meta.main) {
 	process.exitCode = await main(process.argv.slice(2));
 }
+// mutator-enable
 
 export async function main(args: string[]): Promise<number> {
 	try {
@@ -235,6 +237,7 @@ async function waitForCheck(
 		Number(process.env.CHECK_POLL_INTERVAL_MS) ||
 		DEFAULT_CHECK_POLL_INTERVAL_MS;
 	const deadline = Date.now() + timeoutMs;
+	// mutator-disable-next-line EqualityOperator: 期限とちょうど同じ時刻に、もう1回確かめるかだけの違いになる
 	while (Date.now() < deadline) {
 		await sleep(intervalMs);
 		const row = await findRow(connection, before.id);

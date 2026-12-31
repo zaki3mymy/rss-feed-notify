@@ -88,16 +88,12 @@ function formatBlock(notice: Notice, limit: number): string {
 	const url = notice.entry.url;
 	const link =
 		limit - url.length - "\n".length > ELLIPSIS.length ? url : URL_OMITTED;
-	const truncated = truncate(titles, limit - link.length - "\n".length);
-	return truncated ? `${truncated}\n${link}` : link;
+	return `${truncate(titles, limit - link.length - "\n".length)}\n${link}`;
 }
 
 function truncate(text: string, limit: number): string {
 	if (text.length <= limit) {
 		return text;
-	}
-	if (limit <= ELLIPSIS.length) {
-		return "";
 	}
 	let result = "";
 	// 絵文字などの2つの単位からなる文字を途中で切らないよう、文字ごとに足す

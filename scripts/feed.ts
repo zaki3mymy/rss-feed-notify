@@ -12,9 +12,11 @@ const USAGE = "使い方: npm run feed -- <URL>";
 const NO_DATE = `公開日なし${" ".repeat(6)}`;
 
 // テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+// mutator-disable: test/commands.test.ts が子プロセスで起動して確かめている（変異は子プロセスに伝わらない）
 if (import.meta.main) {
 	process.exitCode = await main(process.argv.slice(2));
 }
+// mutator-enable
 
 export async function main(args: string[]): Promise<number> {
 	const [url] = args;

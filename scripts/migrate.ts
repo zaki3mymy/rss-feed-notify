@@ -26,9 +26,11 @@ const CREATE_RECORD_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
 )`;
 
 // テストから main を直接呼べるように、コマンドとして起動したときだけ動かす
+// mutator-disable: test/migrate.test.ts が子プロセスで起動して確かめている（変異は子プロセスに伝わらない）
 if (import.meta.main) {
 	process.exitCode = await main(process.argv.slice(2));
 }
+// mutator-enable
 
 export async function main(args: string[]): Promise<number> {
 	try {
@@ -52,9 +54,10 @@ export async function main(args: string[]): Promise<number> {
 }
 
 async function migrate(connection: D1Connection, dir: string): Promise<void> {
-	const files = readdirSync(dir)
-		.filter((name) => name.endsWith(".sql"))
-		.sort();
+	const files = readdirSync(dir).filter((name) => name.endsWith(".sql"));
+	// readdirSync の順番は保証されていない
+	// mutator-disable-next-line MethodExpression, CallExpression: 実際には名前の順に返るので、並べ替えなくてもテストは通る
+	files.sort();
 
 	await query(connection, { sql: CREATE_RECORD_TABLE });
 	const rows = await query(connection, {

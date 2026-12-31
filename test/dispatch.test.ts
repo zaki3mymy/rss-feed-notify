@@ -60,17 +60,36 @@ test("振り分けのトレース ID がなければ（トレースが無効な�
 	]);
 });
 
-test("Queue が一度に受け取れる 100 件ずつに分けて、すべての購読を1回ずつ積む", async () => {
-	const q = queue();
-	const ids = Array.from({ length: 201 }, (_, i) => i + 1);
+test.each([
+	{ total: 0, sizes: [] },
+	{ total: 200, sizes: [100, 100] },
+	{ total: 201, sizes: [100, 100, 1] },
+])(
+	"$total 件の購読を、Queue が一度に受け取れる 100 件ずつに分けて、1回ずつ積む（空のまとまりは積まない）",
+	async ({ total, sizes }) => {
+		const q = queue();
+		const ids = Array.from({ length: total }, (_, i) => i + 1);
 
-	const count = await dispatch(
-		database(ids),
-		q,
-		new Date("2026-12-27T00:05:00Z"),
-	);
+		const count = await dispatch(
+			database(ids),
+			q,
+			new Date("2026-12-27T00:05:00Z"),
+		);
 
-	expect(count).toBe(201);
-	expect(q.batchSizes).toEqual([100, 100, 1]);
-	expect(q.sent.map((m) => m.subscriptionId)).toEqual(ids);
+		expect(count).toBe(total);
+		expect(q.batchSizes).toEqual(sizes);
+		expect(q.sent.map((m) => m.subscriptionId)).toEqual(ids);
+	},
+);
+
+test("Queue に積めなければ、失敗する（Cron の実行の失敗として残るように）", async () => {
+	const q = {
+		sendBatch: async () => {
+			throw new Error("Queue に積めません");
+		},
+	};
+
+	await expect(
+		dispatch(database([1]), q, new Date("2026-12-27T00:05:00Z")),
+	).rejects.toThrow("Queue に積めません");
 });
