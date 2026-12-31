@@ -100,6 +100,8 @@ prod の URL には、必ず宛先（`/notify/rss` の `rss`）を付けます�
 
 ローカルだけで、Worker の実行から通知までを確かめます。Miniflare で、本番にデプロイするのと同じビルド成果物を動かします。D1 はローカルの SQLite を使い、Worker から外へのリクエストはすべてモック（テスト用のフィードと、リクエストを記録する通知 API）が受けます。本物のフィード、通知 API、D1 にはアクセスしません。
 
+Miniflare が使う `ws` は、脆弱性を直した版を `package.json` の `overrides` で指定しています。Miniflare が古い版（8.23.1）に固定しているためです（2026-12-31 に確認）。Miniflare が 8.23.4 以降を使うようになったら、`overrides` を消します。
+
 ### ミューテーションテスト
 
 テストが結果を確かめているかを、[mutator](https://github.com/mizchi/mutator)（`mutator.config.json`）で調べます。コードを少し書き換え（条件を逆にするなど）、それでもテストが成功する箇所を探します。
