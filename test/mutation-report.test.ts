@@ -53,6 +53,11 @@ test("検出できなかった変更を、区分ごとに元のコードと並�
 	// 検出 2 件（タイムアウトを含む）、未検出 3 件。エラーは数えない
 	expect(report.score).toBe("40.0");
 	expect(report.summary).toContain("| 1 | 2 | 1 | 1 | 1 |");
+	expect(report.summary.match(/^\| [高中低] \| \d+/gm)).toEqual([
+		"| 高 | 1",
+		"| 中 | 1",
+		"| 低 | 1",
+	]);
 	const body = report.render();
 	expect(body).toContain("<!-- mutation-score:40.0 -->");
 	expect(body).toContain(`### 高（1 件）
@@ -90,6 +95,7 @@ test("検出できなかった変更がなければ、対応が必要な件数�
 	});
 
 	expect(report.actionable).toBe(0);
+	expect(report.render()).not.toMatch(/^###/m);
 	expect(report.score).toBe("100.0");
 });
 

@@ -9,8 +9,7 @@
 		"src/**/*.ts",
 		"!src/feed-fetcher.ts",
 		"scripts/**/*.ts",
-		"!scripts/mock-feeds.ts",
-		"!scripts/mutation-report.ts"
+		"!scripts/mock-feeds.ts"
 	],
 	"coverageAnalysis": "perTest",
 	"reporters": ["clear-text", "json"]

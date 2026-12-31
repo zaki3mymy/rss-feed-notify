@@ -117,7 +117,7 @@ export function createReport(result: MutationResult) {
 
 ${summary}
 高・中が 0 件になると、この issue は自動でクローズされます。テストを足すか、変えても振る舞いが同じなら、該当行の前に \`// Stryker disable next-line <変異の種類>: <理由>\` を付けてください。
-E2E（\`test/worker.e2e.test.ts\`）は動かしていないので、E2E でだけ検出できる変更も載ります。
+E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。
 
 `;
 		let omitted = 0;
