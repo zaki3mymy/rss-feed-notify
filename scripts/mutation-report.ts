@@ -118,7 +118,7 @@ export function createReport(result: MutationResult) {
 
 ${summary}
 高・中が 0 件になると、この issue は自動でクローズされます。テストを足すか、変えても振る舞いが同じなら、該当行の前に \`// mutator-disable-next-line <変異の種類>: <理由>\` を付けてください。
-E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。
+E2E（\`test/worker.e2e.test.ts\`）と、子プロセスで動かすテスト（\`runProcess\`）では検出できないので、それらで確かめている変更も載ります。その場合も、同じコメントで外してください。複数行をまとめて外すときは、\`// mutator-disable: <理由>\` と \`// mutator-enable\` で囲みます。
 
 `;
 		let omitted = 0;
