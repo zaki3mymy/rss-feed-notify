@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stryker:
+  mutator:
     runs-on: ubuntu-latest
     name: Mutation test
     timeout-minutes: 30
@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: nix develop -c npm ci
 
-      - name: Run Stryker
+      - name: Run mutator
         run: nix develop -c npm run mutation-test
 
       - name: Build report

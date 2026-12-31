@@ -4,9 +4,8 @@ node_modules/
 # ビルドの成果物（esbuild で作り、Terraform で Worker に上げる）
 dist/
 
-# ミューテーションテスト（Stryker）の結果と作業ディレクトリ
-reports/
-.stryker-tmp/
+# ミューテーションテスト（mutator）の結果とキャッシュ
+.mutator/
 
 # Terraform
 .terraform/
